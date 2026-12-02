@@ -1,6 +1,6 @@
 appId=sd.sanad.admin
 appKey=admin
-versionCode=3
+versionCode=4
 versionName=1.5.0
 host=sudan-online-store-eta.vercel.app
 startUrl=https://sudan-online-store-eta.vercel.app/?app=super_admin

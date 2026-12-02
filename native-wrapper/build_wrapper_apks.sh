@@ -1,68 +1,42 @@
 #!/bin/bash
-# بناء تطبيقات «الغلاف» (WebView + خادم سند) بثلاث هويات مختلفة.
-# الطريقة: نفس مشروع أندرويد صغير (app/wrapper) يُبنى ثلاث مرات بملف خصائص مختلف.
-set -euo pipefail
-
-export JAVA_HOME=${JAVA_HOME:-/home/user/.toolchain/jdk17}
-export ANDROID_HOME=${ANDROID_HOME:-/home/user/.toolchain/android-sdk}
-export PATH="$JAVA_HOME/bin:$PATH"
-export TMPDIR=${TMPDIR:-/home/user/.tmp}
-export GRADLE_USER_HOME=${GRADLE_USER_HOME:-/home/user/.gradlehome}
-mkdir -p "$TMPDIR"
-
-HERE=$(cd "$(dirname "$0")" && pwd)
-KEYS=${SANAD_KEYS:-/home/user/sanad-signing-keys}
-OUT=${OUT:-/tmp/wrapper-out}
-HOST=${SANAD_HOST:-sudan-online-store-eta.vercel.app}
+# بناء وتوقيع تطبيقات سند الثلاثة — كل واحد بمعرّفه ومفتاحه الخاص
+set -e
+cd "$(dirname "$0")"
+export JAVA_HOME=/home/user/.toolchain/jdk17
+export ANDROID_HOME=/home/user/.toolchain/android-sdk
+export GRADLE_USER_HOME=/home/user/.gradlehome
+export PATH=/home/user/.toolchain/jdk17/bin:$PATH
+BT=$ANDROID_HOME/build-tools/35.0.0
+OUT=/home/user/dist-apk
 mkdir -p "$OUT"
 
-build_one () {
-  local key="$1" appid="$2" start="$3" theme="$4" ua="$5" label="$6" vcode="$7" vname="$8"
-  local kdir="$KEYS/$key"
-  local storepass="" keypass="" alias=""
+if [ ! -x ./gradlew ]; then chmod +x ./gradlew; fi
 
-  if [ -f "$kdir/signing-key-info.txt" ]; then
-    storepass=$(grep "Key store password" "$kdir/signing-key-info.txt" | sed 's/.*: //' | tr -d '\r\n')
-    keypass=$(grep "Key password" "$kdir/signing-key-info.txt" | sed 's/.*: //' | tr -d '\r\n')
-    alias=$(grep "Key alias" "$kdir/signing-key-info.txt" | sed 's/.*: //' | tr -d '\r\n')
-  fi
-
-  cat > "$HERE/sanad.props" <<PROPS
-appId=$appid
+build_one() { # $1=appKey $2=appId $3=appQuery $4=label $5=theme $6=uaTag
+  local key=$1 id=$2 query=$3 label=$4 theme=$5 ua=$6
+  local props=$PWD/app/sanad.props
+  cat > "$props" <<EOF
+appId=$id
 appKey=$key
-versionCode=$vcode
-versionName=$vname
-host=$HOST
-startUrl=https://$HOST/?app=$start
+versionCode=4
+versionName=1.5.0
+host=sudan-online-store-eta.vercel.app
+startUrl=https://sudan-online-store-eta.vercel.app/?app=$query
 theme=$theme
 uaTag=$ua
-PROPS
-  if [ -n "$storepass" ]; then
-    cat >> "$HERE/sanad.props" <<PROPS
-keystore=$kdir/signing.keystore
-storePassword=$storepass
-keyAlias=$alias
-keyPassword=$keypass
-PROPS
-  fi
-
-  # اسم التطبيق: نكتبه في values-<key> ثم نختاره بفلتر موارد
-  python3 - "$HERE" "$key" "$label" <<'PY'
-import sys, pathlib
-here, key, label = sys.argv[1], sys.argv[2], sys.argv[3]
-p = pathlib.Path(here) / 'app/src/main/res/values/strings.xml'
-p.write_text('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-             f'    <string name="app_name">{label}</string>\n</resources>\n', encoding='utf-8')
-PY
-
-  echo "=== $key -> $appid ($label) ==="
-  ( cd "$HERE" && bash ./gradlew --no-daemon -q assembleRelease -PsanadProps="$HERE/sanad.props" )
-  cp "$HERE/app/build/outputs/apk/release/sanad-$key.apk" "$OUT/sanad-$key.apk"
-  ls -l "$OUT/sanad-$key.apk"
+label=$label
+EOF
+  ./gradlew assembleRelease -PsanadProps="$props" --no-daemon --console=plain -q -Dorg.gradle.jvmargs="-Xmx760m -XX:MaxMetaspaceSize=300m"
+  local src=$(ls -t app/build/outputs/apk/release/*.apk | head -1)
+  local dst="$OUT/sanad-$key-1.5.0-$id.apk"
+  cp "$src" "$dst"
+  local pass=$(grep -oP 'password:\s*\K\S+' /home/user/sanad-signing-keys/$key/signing-key-info.txt | head -1)
+  $BT/zipalign -p -f 4 "$dst" "$dst.aligned"
+  $BT/apksigner sign --ks /home/user/sanad-signing-keys/$key/signing.keystore --ks-pass "pass:$pass" --key-pass "pass:$pass" --ks-key-alias sanad --out "$dst" "$dst.aligned"
+  rm -f "$dst.aligned"
+  echo "OK $dst"
 }
 
-# النطاق نفسه، لكن كل تطبيق يفتح وضعه (?app=...) بلونه واسمه
-build_one merchant "com.sanad.merchant"     "merchant"    "#047857" "SanadMerchant"    "تاجر السند"  10008 "1.0.8"
-build_one client   "com.sanad.marketplace"  "client"      "#0369a1" "SanadMarketplace" "السند"       10008 "1.0.8"
-build_one admin    "com.sanad.platformadmin" "super_admin" "#0f172a" "SanadPlatformAdmin" "إدارة السند" 10004 "1.0.4"
-echo "DONE"
+build_one merchant sd.sanad.merchant merchant "سند كاشير"  "%23047857" SanadMerchant
+build_one client   sd.sanad.client   client   "سند سوق"    "%2303694b" SanadClient
+build_one admin    sd.sanad.admin    super_admin "سند إدارة" "%23111827" SanadPlatformAdmin
