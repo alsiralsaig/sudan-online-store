@@ -18,6 +18,10 @@ import {
   getPosPrinterSettings,
   savePosPrinterSettings,
   executePosPrint,
+  androidPrintBridge,
+  listPairedPrinters,
+  connectBluetoothPrinter,
+  type PairedPrinter,
 } from '../../lib/printerSettings.ts';
 import { toastError, toastSuccess, toastInfo, toastWarn } from '../../lib/toast.ts';
 
@@ -30,14 +34,47 @@ export const PosPrinterModal: React.FC<PosPrinterModalProps> = ({ isOpen, onClos
   const [settings, setSettings] = useState<PosPrinterSettings>(getPosPrinterSettings());
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
-  const [isBluetoothSupported, setIsBluetoothSupported] = useState(true);
+  /*
+   * ثلاث حالات مختلفة كان النظام يخلطها في رسالة واحدة:
+   *   native  = داخل تطبيق أندرويد ← طباعة حرارية حقيقية متاحة.
+   *   web     = متصفح يدعم Web Bluetooth (كروم على الكمبيوتر/أندرويد حديث).
+   *   none    = متصفح بلا دعم ← الطباعة عبر نافذة النظام فقط.
+   * الرسالة القديمة «متصفحك لا يدعم» كانت تظهر داخل التطبيق نفسه رغم أن
+   * الجهاز يستطيع — لأن WebView لا يوفّر Web Bluetooth.
+   */
+  const [btMode, setBtMode] = useState<'native' | 'web' | 'none'>('none');
+  const [paired, setPaired] = useState<PairedPrinter[]>([]);
+  const [btReason, setBtReason] = useState<string>('');
 
   useEffect(() => {
-    if (isOpen) {
-      setSettings(getPosPrinterSettings());
-      setTestResult(null);
-      setIsBluetoothSupported('bluetooth' in navigator);
+    if (!isOpen) return;
+    setSettings(getPosPrinterSettings());
+    setTestResult(null);
+    setPaired([]);
+    setBtReason('');
+
+    if (androidPrintBridge()) {
+      setBtMode('native');
+      /* في التطبيق: نعرض الطابعات المقترنة فعلاً بالجهاز */
+      const res = listPairedPrinters();
+      if (res.ok) {
+        setPaired(res.printers);
+      } else if (res.reason === 'PERMISSION') {
+        setBtReason('التطبيق يحتاج إذن البلوتوث — اقبله من نافذة الصلاحيات ثم أعد المحاولة.');
+      } else if (res.reason === 'BT_OFF') {
+        setBtReason('البلوتوث مغلق في الجوال. شغّله من شريط الإعدادات.');
+      } else if (res.reason === 'NO_BLUETOOTH') {
+        setBtReason('هذا الجهاز لا يحتوي بلوتوث — استخدم طابعة شبكة أو طباعة النظام.');
+      } else {
+        setBtReason('لم أجد طابعات مقترنة. اقترن بالطابعة من إعدادات بلوتوث الجوال أولاً.');
+      }
+      return;
     }
+    if ('bluetooth' in navigator) {
+      setBtMode('web');
+      return;
+    }
+    setBtMode('none');
   }, [isOpen]);
 
   const handleSave = () => {
@@ -55,6 +92,36 @@ export const PosPrinterModal: React.FC<PosPrinterModalProps> = ({ isOpen, onClos
       setTestResult('فشل اختبار الطباعة: ' + (err?.message || 'خطأ غير متوقع'));
     } finally {
       setIsTesting(false);
+    }
+  };
+
+  /** ربط طابعة من قائمة الطابعات المقترنة بالجهاز (داخل التطبيق). */
+  const pairNativePrinter = (p: PairedPrinter) => {
+    const res = connectBluetoothPrinter(p.address);
+    if (res.ok) {
+      setSettings((prev) => ({ ...prev, printerType: 'bluetooth', bluetoothDeviceName: res.name || p.name }));
+      toastSuccess(`تم ربط الطابعة: ${res.name || p.name}`);
+      setTestResult(`متصلة الآن: ${res.name || p.name}`);
+    } else {
+      const msg =
+        res.reason === 'PERMISSION'
+          ? 'اسمح لإذن البلوتوث من نافذة الصلاحيات ثم أعد المحاولة.'
+          : res.reason === 'BT_OFF'
+            ? 'شغّل البلوتوث من إعدادات الجوال.'
+            : 'تعذّر الاتصال بالطابعة — تأكد أنها مشغّلة ومقترنة.';
+      toastError(msg);
+      setTestResult(msg);
+    }
+  };
+
+  /** إعادة قراءة قائمة الطابعات (بعد اقتران طابعة جديدة من إعدادات الجوال). */
+  const refreshNativePrinters = () => {
+    const res = listPairedPrinters();
+    if (res.ok) {
+      setPaired(res.printers);
+      setBtReason(res.printers.length ? '' : 'لم أجد طابعات مقترنة بعد.');
+    } else {
+      setBtReason('تعذّرت قراءة قائمة الطابعات — تحقق من إذن البلوتوث.');
     }
   };
 
@@ -205,26 +272,86 @@ export const PosPrinterModal: React.FC<PosPrinterModalProps> = ({ isOpen, onClos
           {/* Configuration fields for selected type */}
           {settings.printerType === 'bluetooth' && (
             <div className="p-3.5 bg-blue-50/60 rounded-xl border border-blue-200 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-blue-950">طابعة البلوتوث المقترنة:</span>
-                  <p className="text-[11px] text-blue-800 mt-0.5">
-                    {settings.bluetoothDeviceName || 'لم يتم اقتران طابعة بعد'}
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="font-bold text-blue-950">طابعة البلوتوث:</span>
+                  <p className="text-[11px] text-blue-800 mt-0.5 break-words">
+                    {settings.bluetoothDeviceName || 'لم يتم ربط طابعة بعد'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={pairBluetooth}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-sm"
-                >
-                  <Bluetooth className="w-3.5 h-3.5" />
-                  <span>{settings.bluetoothDeviceName ? 'تغيير الطابعة' : 'اقتران طابعة بلوتوث'}</span>
-                </button>
+                {btMode === 'native' ? (
+                  <button
+                    type="button"
+                    onClick={refreshNativePrinters}
+                    className="shrink-0 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Bluetooth className="w-3.5 h-3.5" />
+                    <span>بحث عن طابعات</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={pairBluetooth}
+                    className="shrink-0 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Bluetooth className="w-3.5 h-3.5" />
+                    <span>{settings.bluetoothDeviceName ? 'تغيير الطابعة' : 'اقتران طابعة'}</span>
+                  </button>
+                )}
               </div>
-              {!isBluetoothSupported && (
-                <div className="p-2 bg-amber-100/80 rounded text-amber-900 text-[11px] flex items-center gap-1.5">
+
+              {/* داخل التطبيق: الطابعات المقترنة بالجوال — اختيار بضغطة */}
+              {btMode === 'native' && paired.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[10.5px] font-bold text-blue-900">طابعات مقترنة بجهازك — اختر واحدة:</p>
+                  {paired.map((p) => {
+                    const active = settings.bluetoothDeviceName === p.name;
+                    return (
+                      <button
+                        key={p.address}
+                        type="button"
+                        onClick={() => pairNativePrinter(p)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-right ${
+                          active
+                            ? 'border-emerald-500 bg-white ring-1 ring-emerald-500/30'
+                            : 'border-blue-200 bg-white hover:bg-blue-50'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          {active ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> : <Printer className="w-3.5 h-3.5 shrink-0 text-slate-500" />}
+                          <span className="truncate font-bold text-slate-800">{p.name}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[9.5px] text-slate-400" dir="ltr">{p.address}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* حالة مفهومة بدل «متصفحك لا يدعم» */}
+              {btMode === 'native' && btReason && (
+                <div className="flex items-start gap-1.5 rounded bg-white/80 p-2 text-[11px] text-slate-700">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                  <span>{btReason} — للاقتران: إعدادات الجوال ← بلوتوث ← اقترن بالطابعة، ثم اضغط «بحث عن طابعات».</span>
+                </div>
+              )}
+              {btMode === 'native' && (
+                <p className="text-[10px] font-bold text-emerald-800">
+                  ✓ الطباعة الحرارية متاحة داخل التطبيق (ESC/POS عبر البلوتوث) — بلا معاينة وبلا اختيار طابعة كل مرة.
+                </p>
+              )}
+              {btMode === 'web' && (
+                <p className="rounded bg-white/80 p-2 text-[10.5px] text-slate-700">
+                  متصفحك يدعم Web Bluetooth — سنطلب منك اختيار الطابعة عند أول طباعة.
+                </p>
+              )}
+              {btMode === 'none' && (
+                <div className="flex items-start gap-1.5 rounded bg-amber-100/80 p-2 text-[11px] text-amber-900">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>تنبيه: متصفحك الحالي لا يدعم Web Bluetooth، سيتم استخدام طابعة النظام كبديل آمن.</span>
+                  <span>
+                    هذا المتصفح لا يوفّر طباعة بلوتوث مباشرة. داخل تطبيق سند على أندرويد تعمل الطابعة كاملة —
+                    وإن كنت في المتصفح فاختر «طباعة النظام» أو «طابعة الشبكة».
+                  </span>
                 </div>
               )}
             </div>

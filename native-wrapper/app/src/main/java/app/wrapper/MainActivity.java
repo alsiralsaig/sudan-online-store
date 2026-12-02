@@ -51,8 +51,10 @@ public class MainActivity extends Activity {
 
     private static final int FILE_REQ = 1001;
     private static final int MIC_REQ = 1002;
+    private static final int BT_REQ = 1003;
 
     private WebView web;
+    private PrinterBridge printer;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
     private long lastBack = 0L;
@@ -134,7 +136,13 @@ public class MainActivity extends Activity {
             }
         });
 
-        // جسر بسيط: window.print → طباعة أندرويد
+        /*
+         * جسران للطباعة:
+         *  • AndroidApp.print()  → نافذة طباعة أندرويد (نفس السلوك السابق).
+         *  • AndroidPrint.*      → طباعة حرارية مباشرة: بلوتوث (SPP) أو شبكة 9100.
+         * سبب وجود الثاني: WebView لا يدعم Web Bluetooth، فكانت شاشة الطابعة
+         * تقول «متصفحك لا يدعم» ولا تعمل أي طابعة. الآن أندرويد هو من يتصل.
+         */
         web.addJavascriptInterface(new Object() {
             @android.webkit.JavascriptInterface
             public void print() {
@@ -142,11 +150,34 @@ public class MainActivity extends Activity {
             }
         }, "AndroidApp");
 
+        printer = new PrinterBridge(new PrinterBridge.Host() {
+            @Override public Activity activity() { return MainActivity.this; }
+            @Override public void runOnUiThread(Runnable r) { MainActivity.this.runOnUiThread(r); }
+            @Override public void requestBtPermission() { askBluetoothPermission(); }
+        });
+        web.addJavascriptInterface(printer, "AndroidPrint");
+
+        /* أندرويد 12+ يطلب BLUETOOTH_CONNECT وقت التشغيل قبل أي اتصال بطابعة */
+        askBluetoothPermission();
+
         if (state != null) {
             web.restoreState(state);
         } else {
             web.loadUrl(START_URL);
         }
+    }
+
+    /**
+     * إذن البلوتوث: على أندرويد 12+ إلزامي للبحث عن الطابعات والاتصال بها.
+     * نطلبه مرة واحدة عند فتح التطبيق بدل لحظة الطباعة (فلا يفشل أول فاتورة).
+     */
+    private void askBluetoothPermission() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return;
+        if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) return;
+        requestPermissions(new String[]{
+                android.Manifest.permission.BLUETOOTH_CONNECT,
+                android.Manifest.permission.BLUETOOTH_SCAN
+        }, BT_REQ);
     }
 
     /** هل الرابط داخل نطاق سند؟ */

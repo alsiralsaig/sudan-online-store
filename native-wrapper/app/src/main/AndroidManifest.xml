@@ -7,6 +7,18 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!--
+      طابعة البلوتوث الحرارية (ESC/POS): أندرويد 12+ يفصل الأذونات إلى connect/scan،
+      والأقدم يستخدم الأذونات القديمة. بلا هذه الأسطر لا يستطيع التطبيق رؤية
+      الطابعة المقترنة ولا الاتصال بها، فتظهر شاشة «لا يدعم».
+    -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
@@ -14,7 +26,8 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="false"
+        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity

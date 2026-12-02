@@ -70,6 +70,7 @@ import { findByBarcodeOrSku, looksLikeBarcode, pastedBarcode, productMatchesSear
 import { PosPrinterModal } from './PosPrinterModal.tsx';
 import { LiveCameraSheet } from '../Common/LiveCameraSheet.tsx';
 import { buildReceiptWhatsAppText } from '../../lib/receiptText.ts';
+import type { EscPosLine } from '../../lib/escpos.ts';
 import { toWaDigits } from '../../lib/contact.ts';
 import { compressProductImage } from '../../lib/uploadProductMedia.ts';
 import { PosCustomerModal } from './PosCustomerModal.tsx';
@@ -962,12 +963,58 @@ export const PosView: React.FC<PosViewProps> = ({
     }
   });
 
+  /**
+   * أسطر الفاتورة بصيغة ESC/POS — تُرسل للطابعة الحرارية من الغلاف الأصلي.
+   * البناء هنا لا في الغلاف: التنسيق يتبع إعدادات الفاتورة (58/80، اسم
+   * المتجر، الهاتف، شكراً…)، والغلاف ينفّذ فقط.
+   */
+  const buildEscPosLines = (sale: Sale): EscPosLine[] => {
+    const store = receiptSettings.storeName || tenant?.tradeName || tenant?.name || 'المتجر';
+    const lines: EscPosLine[] = [];
+    lines.push({ text: store, bold: true, align: 'center', size: 'double' });
+    if (receiptSettings.storeSubtitle || sale.branchName) {
+      lines.push({ text: receiptSettings.storeSubtitle || sale.branchName, align: 'center' });
+    }
+    if (receiptSettings.address) lines.push({ text: receiptSettings.address, align: 'center' });
+    if (receiptSettings.phone) lines.push({ text: `هاتف: ${receiptSettings.phone}`, align: 'center' });
+    lines.push({ text: '', divider: true });
+    lines.push({ text: `رقم الفاتورة: ${sale.invoiceNumber}` });
+    lines.push({ text: `التاريخ: ${new Date(sale.createdAt).toLocaleString('ar-SD')}` });
+    if (receiptSettings.showCashierName && sale.cashierName) lines.push({ text: `الكاشير: ${sale.cashierName}` });
+    if (receiptSettings.showCustomerInfo && sale.customerName) lines.push({ text: `العميل: ${sale.customerName}` });
+    lines.push({ text: '', divider: true });
+    lines.push({ text: 'الصنف / الكمية / الإجمالي', bold: true });
+    for (const it of sale.items || []) {
+      lines.push({ text: `${it.productName}` });
+      lines.push({ text: `   ${it.quantity} × ${Number(it.unitPriceSdg || 0).toLocaleString('en-US')} = ${Number(it.totalSdg || 0).toLocaleString('en-US')} ج.س` });
+    }
+    lines.push({ text: '', divider: true });
+    lines.push({ text: `المجموع: ${Number(sale.subtotalSdg || 0).toLocaleString('en-US')} ج.س` });
+    if (Number(sale.discountTotalSdg) > 0) lines.push({ text: `الخصم: -${Number(sale.discountTotalSdg).toLocaleString('en-US')} ج.س` });
+    if (Number(sale.taxTotalSdg) > 0) lines.push({ text: `الضريبة: ${Number(sale.taxTotalSdg).toLocaleString('en-US')} ج.س` });
+    lines.push({ text: `المستحق: ${Number(sale.grandTotalSdg || 0).toLocaleString('en-US')} ج.س`, bold: true, size: 'double' });
+    lines.push({ text: '', divider: true });
+    return lines;
+  };
+
   // Thermal print trigger
   const handlePrint = async () => {
     try {
       if (!document.getElementById('printable-receipt')) throw new Error('Receipt not ready');
-      const result = await executePosPrint('printable-receipt', printerSettings);
-      if (!result.success) throw new Error(result.message);
+      /*
+       * نمرّر أسطر الفاتورة حتى تُطبع حرارياً من الغلاف الأصلي مباشرة
+       * (بلوتوث/شبكة) بدل الرسالة القديمة «متصفحك لا يدعم».
+       */
+      const escLines = completedSale ? buildEscPosLines(completedSale) : undefined;
+      const result = await executePosPrint('printable-receipt', printerSettings, escLines);
+      if (!result.success) {
+        setSaleFollowUpWarning(result.message);
+        return;
+      }
+      /* نتيجة ناجحة تُبلَّغ للتاجر — الطابعة الحرارية لا تُظهر نافذة تأكيد */
+      if (result.method === 'bluetooth' || result.method === 'network') {
+        setSaleFollowUpWarning(result.message);
+      }
     } catch {
       setSaleFollowUpWarning('البيع محفوظ، لكن تعذر فتح الطباعة. لا تُعد البيع؛ استخدم زر الطباعة للمحاولة مجدداً.');
     }

@@ -1,4 +1,5 @@
 import type { ThermalReceiptSettings, PosPrinterSettings, Tenant, Branch } from '../types/index.ts';
+import { buildEscPos, toBase64, type EscPosLine } from './escpos.ts';
 
 /** قيم شكل الفاتورة فقط — من غير اسم شركة تجريبية */
 export const DEFAULT_RECEIPT_SETTINGS: ThermalReceiptSettings = {
@@ -148,12 +149,120 @@ export function savePosPrinterSettings(settings: PosPrinterSettings): void {
 }
 
 /**
+ * جسر الطباعة في غلاف أندرويد (`AndroidPrint`).
+ * ---------------------------------------------------------------------------
+ * WebView لا يدعم Web Bluetooth، فكانت شاشة الطابعة تعتذر: «متصفحك لا يدعم».
+ * في الغلاف الأصلي نتصل من أندرويد نفسه (SPP للبلوتوث، TCP 9100 للشبكة).
+ */
+interface AndroidPrintBridge {
+  pairedPrinters: () => string;
+  connectBluetooth: (address: string) => string;
+  printerStatus: () => string;
+  printRaw: (base64: string, target: string, host: string, port: number) => string;
+  setPaper?: (paper: string) => void;
+  disconnect?: () => void;
+}
+
+export function androidPrintBridge(): AndroidPrintBridge | null {
+  if (typeof window === 'undefined') return null;
+  const b = (window as any).AndroidPrint as AndroidPrintBridge | undefined;
+  return b && typeof b.printRaw === 'function' ? b : null;
+}
+
+export interface PairedPrinter { name: string; address: string }
+
+/** الطابعات المقترنة بالجهاز (من أندرويد) — للاختيار في الإعدادات. */
+export function listPairedPrinters(): { ok: boolean; printers: PairedPrinter[]; reason?: string; saved?: string } {
+  const bridge = androidPrintBridge();
+  if (!bridge) return { ok: false, printers: [], reason: 'NO_BRIDGE' };
+  try {
+    const raw = bridge.pairedPrinters();
+    const parsed = JSON.parse(raw || '{}');
+    return {
+      ok: Boolean(parsed.ok),
+      printers: Array.isArray(parsed.printers) ? parsed.printers : [],
+      reason: parsed.reason,
+      saved: parsed.saved || '',
+    };
+  } catch {
+    return { ok: false, printers: [], reason: 'PARSE' };
+  }
+}
+
+/** ربط طابعة بلوتوث بالعنوان (يبقى الاتصال مفتوحاً للفواتير التالية). */
+export function connectBluetoothPrinter(address: string): { ok: boolean; name?: string; reason?: string } {
+  const bridge = androidPrintBridge();
+  if (!bridge) return { ok: false, reason: 'NO_BRIDGE' };
+  try {
+    return JSON.parse(bridge.connectBluetooth(address) || '{}');
+  } catch {
+    return { ok: false, reason: 'PARSE' };
+  }
+}
+
+/**
+ * طباعة حرارية حقيقية من الغلاف: بلوتوث أو شبكة.
+ * تُرجع نتيجة مفهومة للواجهة بدل رسالة صامتة.
+ */
+export async function printViaAndroidBridge(
+  lines: EscPosLine[],
+  settings: PosPrinterSettings,
+  footer?: string,
+): Promise<{ success: boolean; message: string; method: string }> {
+  const bridge = androidPrintBridge();
+  if (!bridge) {
+    window.print();
+    return { success: true, method: 'browser', message: 'المتصفح لا يوفّر طباعة حرارية مباشرة — تم فتح نافذة الطباعة.' };
+  }
+  const paper = settings.paperWidth === '58mm' ? '58' : '80';
+  try { bridge.setPaper?.(paper); } catch { /* اختياري */ }
+
+  const payload = toBase64(buildEscPos(lines, { paper, footer, cut: true }));
+  const isNetwork = settings.printerType === 'network';
+  const res = JSON.parse(
+    bridge.printRaw(payload, isNetwork ? 'network' : 'bluetooth', settings.networkIp || '', Number(settings.networkPort) || 9100) || '{}',
+  );
+
+  if (res.ok) {
+    return {
+      success: true,
+      method: res.method === 'network' ? 'network' : 'bluetooth',
+      message: isNetwork
+        ? `تم إرسال الفاتورة إلى طابعة الشبكة ${settings.networkIp}:${settings.networkPort}`
+        : `تمت الطباعة على ${res.name || settings.bluetoothDeviceName || 'طابعة البلوتوث'}`,
+    };
+  }
+  const reasons: Record<string, string> = {
+    NOT_CONNECTED: 'لا طابعة بلوتوث مربوطة. افتح إعدادات الطابعة واختر طابعتك.',
+    PERMISSION: 'التطبيق يحتاج إذن البلوتوث — اقبله من نافذة الصلاحيات.',
+    BT_OFF: 'البلوتوث مغلق في الجوال. شغّله ثم أعد المحاولة.',
+    CONNECT_FAILED: 'تعذّر الاتصال بالطابعة — تأكد أنها مشغّلة ومقترنة من إعدادات البلوتوث.',
+    PRINT_FAILED: 'فشل إرسال البيانات للطابعة — أعد المحاولة أو أعد ربطها.',
+    NO_PRINTER: 'لا طابعة محددة.',
+  };
+  return {
+    success: false,
+    method: 'native',
+    message: reasons[res.reason as string] || res.message || 'تعذّرت الطباعة الحرارية.',
+  };
+}
+
+/**
  * Sends print job directly to Bluetooth ESC/POS or Network printer or falls back to window.print()
  */
 export async function executePosPrint(
   printElementId: string = 'printable-receipt',
-  printerSettings: PosPrinterSettings = getPosPrinterSettings()
+  printerSettings: PosPrinterSettings = getPosPrinterSettings(),
+  escposLines?: EscPosLine[],
 ): Promise<{ success: boolean; method: string; message: string }> {
+  /*
+   * 0) في غلاف أندرويد: طباعة حرارية حقيقية (بلوتوث/شبكة) بلا معاينة.
+   *    إن مُرّرت أسطر الفاتورة نطبعها مباشرة؛ وإلا نكمل للسلوك المتصفحي.
+   */
+  if (androidPrintBridge() && escposLines && escposLines.length && printerSettings.printerType !== 'browser') {
+    return printViaAndroidBridge(escposLines, printerSettings);
+  }
+
   // 1. Web Bluetooth Direct ESC/POS Printer
   if (printerSettings.printerType === 'bluetooth') {
     if (!('bluetooth' in navigator)) {
