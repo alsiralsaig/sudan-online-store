@@ -28,9 +28,16 @@ interface FormState {
   tradeName: string;
   city: string;
   address: string;
+  /* حساب بنكك الذي يحوّل عليه الزبون — يُكتب هنا لا في الكود */
+  bankakAccount: string;
+  bankakAccountName: string;
+  bankakPhone: string;
 }
 
-const emptyForm: FormState = { phone: '', whatsapp: '', ownerName: '', tradeName: '', city: '', address: '' };
+const emptyForm: FormState = {
+  phone: '', whatsapp: '', ownerName: '', tradeName: '', city: '', address: '',
+  bankakAccount: '', bankakAccountName: '', bankakPhone: '',
+};
 
 export const StoreProfileView: React.FC<StoreProfileViewProps> = ({ tenant, onRefresh }) => {
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -54,6 +61,9 @@ export const StoreProfileView: React.FC<StoreProfileViewProps> = ({ tenant, onRe
       tradeName: tenant.tradeName || tenant.name || '',
       city: tenant.city || '',
       address: tenant.address || '',
+      bankakAccount: (tenant.settings as any)?.bankakAccount || '',
+      bankakAccountName: (tenant.settings as any)?.bankakAccountName || '',
+      bankakPhone: formatSudanPhone((tenant.settings as any)?.bankakPhone || ''),
     });
   }, [tenant]);
 
@@ -101,7 +111,16 @@ export const StoreProfileView: React.FC<StoreProfileViewProps> = ({ tenant, onRe
         tradeName: form.tradeName.trim(),
         city: form.city.trim(),
         address: form.address.trim(),
-        settings: { bankakPhone: wa || phoneNormalized } as any,
+        settings: {
+          bankakPhone: form.bankakPhone ? normalizeSudanPhone(form.bankakPhone) || '' : wa || phoneNormalized,
+          /*
+           * حساب المتجر البنكي — أهم حقل في الشاشة: هو الرقم الذي يحوّل عليه
+           * الزبون في الفاتورة. كان يُكتب في الكود (3109844) فيظهر لكل تاجر
+           * كأنه حسابه. الآن يكتبه صاحبه، وإن تركه فارغاً يظهر تنبيه لا رقم.
+           */
+          bankakAccount: form.bankakAccount.replace(/[^0-9]/g, '').slice(0, 24),
+          bankakAccountName: form.bankakAccountName.trim().slice(0, 80),
+        } as any,
         contact: {
           phones: contact.phones
             .filter((p) => normalizeSudanPhone(p.raw))
@@ -236,6 +255,65 @@ export const StoreProfileView: React.FC<StoreProfileViewProps> = ({ tenant, onRe
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
+        </div>
+
+        {/* ---------------- حساب بنكك / التحويل ---------------- */}
+        <div className="space-y-2 rounded-2xl border border-rose-200 bg-rose-50/60 p-3">
+          <h3 className="text-xs font-black text-rose-900">حساب التحويل الذي يدفع عليه الزبون (بنكك)</h3>
+          <p className="text-[10.5px] leading-relaxed text-rose-800">
+            هذا الرقم يظهر في نافذة الدفع على الكاشير وأسفل فاتورة الزبون. إن تركته فارغاً
+            سيظهر تنبيه «لا يوجد رقم حساب» بدل رقم لا يخصّك.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-rose-900">رقم حساب بنكك</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                value={form.bankakAccount}
+                onChange={set('bankakAccount')}
+                placeholder="مثال: 1234567"
+                className="w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-left font-mono text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-rose-900">اسم صاحب الحساب</label>
+              <input
+                type="text"
+                value={form.bankakAccountName}
+                onChange={set('bankakAccountName')}
+                placeholder="الاسم كما هو في بنكك"
+                className="w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-[11px] font-bold text-rose-900">رقم التحويل/الواتساب لاستلام الإشعارات (اختياري)</label>
+              <input
+                type="tel"
+                inputMode="tel"
+                dir="ltr"
+                value={form.bankakPhone}
+                onChange={set('bankakPhone')}
+                placeholder="اتركه فارغاً لاستخدام رقم المتجر"
+                className="w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-left font-mono text-sm"
+              />
+            </div>
+          </div>
+          {form.bankakAccount && (
+            <button
+              type="button"
+              onClick={() => setForm((prev) => ({ ...prev, bankakAccount: '' }))}
+              className="text-[10.5px] font-bold text-rose-700 underline"
+            >
+              حذف الرقم (لن يظهر أي رقم للزبون)
+            </button>
+          )}
+          {!form.bankakAccount && (
+            <p className="rounded-lg bg-white px-2 py-1.5 text-[10.5px] font-bold text-amber-800">
+              ⚠ لا يوجد رقم حساب — الزبون لن يتمكن من التحويل حتى تكتبه هنا.
+            </p>
+          )}
         </div>
 
         <div className="border-t border-slate-200 pt-3">

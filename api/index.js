@@ -8220,6 +8220,7 @@ apiRouter.get("/tenants/list", adminAuthMiddleware, (req, res) => {
   });
 });
 apiRouter.get("/tenants/current", merchantAuthMiddleware, (req, res) => {
+  ensureDemoBankakPruned();
   const tenant = db.getTenant(req.tenantId);
   if (!tenant) return res.status(404).json({ error: "\u0627\u0644\u0645\u0646\u0634\u0623\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
   const { merchantCodeHash: _h, ...safe } = tenant;
@@ -10505,6 +10506,7 @@ apiRouter.post("/sync/batch", merchantAuthMiddleware, async (req, res) => {
   res.json({ success: true, syncedCount: syncedIds.length, syncedIds, errors, mismatches, renumbered });
 });
 apiRouter.get("/storefront/:slug", (req, res) => {
+  ensureDemoBankakPruned();
   const tenant = db.getTenantBySlug(req.params.slug);
   if (!tenant || tenant.status !== "active") {
     return res.status(404).json({ error: "\u0627\u0644\u0645\u062A\u062C\u0631 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0623\u0648 \u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629" });
@@ -11562,11 +11564,24 @@ apiRouter.put("/subscriptions/payment-account", adminAuthMiddleware, (req, res) 
 });
 var LEGACY_ACCOUNT_NUMBERS = /* @__PURE__ */ new Set(["9918234", "1982736"]);
 var LEGACY_PHONES = /* @__PURE__ */ new Set(["0912000099", "9918234"]);
-var DEMO_BANKAK_ACCOUNTS = /* @__PURE__ */ new Set(["3109844", "1982736", "2498765", "2847591", "3109482", "4452109", "9918234"]);
+var DEMO_BANKAK_ACCOUNTS = /* @__PURE__ */ new Set([
+  "3109844",
+  "1982736",
+  "2498765",
+  "2847591",
+  "3109482",
+  "4452109",
+  "9918234",
+  "1234567",
+  "12345678",
+  "0123456789",
+  "0912000000",
+  "5555555",
+  "9999999"
+]);
 var DEMO_BANKAK_PHONES = /* @__PURE__ */ new Set(["0928887777", "0912345678", "0912000099"]);
 var pruneDemoTenantBankak = () => {
   const schema = db.getSchema();
-  if (schema.__demoBankakPrunedAt) return 0;
   let cleared = 0;
   for (const t of schema.tenants || []) {
     const acc = String(t?.settings?.bankakAccount || "");
@@ -11601,6 +11616,15 @@ var pruneDemoTenantBankak = () => {
     console.log("[payments] demo bankak accounts cleared:", cleared);
   }
   return cleared;
+};
+var lastDemoPruneAt = 0;
+var ensureDemoBankakPruned = () => {
+  if (Date.now() - lastDemoPruneAt < 3e4) return;
+  lastDemoPruneAt = Date.now();
+  try {
+    pruneDemoTenantBankak();
+  } catch {
+  }
 };
 var upgradeLegacyPaymentSettings = () => {
   try {
@@ -12033,6 +12057,23 @@ apiRouter.put("/admin/tenants/:id/phone", adminAuthMiddleware, (req, res) => {
     details: `\u062A\u063A\u064A\u064A\u0631 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641 \u0627\u0644\u0645\u062A\u062C\u0631 \u0645\u0646 ${previous || "\u2014"} \u0625\u0644\u0649 ${cleanPhone}`
   });
   res.json({ success: true, phone: cleanPhone, previousPhone: previous });
+});
+apiRouter.get("/admin/maintenance/bank-accounts", adminAuthMiddleware, (req, res) => {
+  const schema = db.getSchema();
+  const rows = (schema.tenants || []).map((t) => ({
+    tenantId: t.id,
+    tradeName: t.tradeName || t.name,
+    bankakAccount: t.settings?.bankakAccount || "",
+    bankakAccountName: t.settings?.bankakAccountName || "",
+    bankakPhone: t.settings?.bankakPhone || "",
+    isDemo: DEMO_BANKAK_ACCOUNTS.has(String(t.settings?.bankakAccount || ""))
+  }));
+  const demo = rows.filter((r) => r.isDemo);
+  if (String(req.query.fix || "") === "1") {
+    const cleared = pruneDemoTenantBankak();
+    return res.json({ success: true, fixed: cleared, before: demo, rows });
+  }
+  res.json({ demoCount: demo.length, demo, rows });
 });
 apiRouter.get("/admin/payments", adminAuthMiddleware, (req, res) => {
   const payments = db.getSchema().subscriptionPayments.map((p) => {

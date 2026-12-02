@@ -878,6 +878,7 @@ apiRouter.get('/tenants/list', adminAuthMiddleware, (req, res) => {
 
 // Current tenant profile
 apiRouter.get('/tenants/current', merchantAuthMiddleware, (req, res) => {
+  ensureDemoBankakPruned();
   const tenant = db.getTenant((req as AuthenticatedRequest).tenantId);
   if (!tenant) return res.status(404).json({ error: 'المنشأة غير موجودة' });
   const { merchantCodeHash: _h, ...safe } = tenant as any;
@@ -3526,6 +3527,7 @@ apiRouter.post('/sync/batch', merchantAuthMiddleware, async (req, res) => {
    ========================================================================= */
 // Public Storefront View
 apiRouter.get('/storefront/:slug', (req, res) => {
+  ensureDemoBankakPruned();
   const tenant = db.getTenantBySlug(req.params.slug);
   if (!tenant || tenant.status !== 'active') {
     return res.status(404).json({ error: 'المتجر غير متاح أو قيد المراجعة' });
@@ -4949,7 +4951,10 @@ const LEGACY_PHONES = new Set(['0912000099', '9918234']);
  * المنصة. شكوى المالك كانت على `3109844` في نافذة «بنكك» — وهو حساب متجر
  * العرض. تُمسح مرة واحدة من كل متجر لم يعدّلها صاحبه.
  */
-const DEMO_BANKAK_ACCOUNTS = new Set(['3109844', '1982736', '2498765', '2847591', '3109482', '4452109', '9918234']);
+const DEMO_BANKAK_ACCOUNTS = new Set([
+  '3109844', '1982736', '2498765', '2847591', '3109482', '4452109', '9918234',
+  '1234567', '12345678', '0123456789', '0912000000', '5555555', '9999999',
+]);
 const DEMO_BANKAK_PHONES = new Set(['0928887777', '0912345678', '0912000099']);
 
 /**
@@ -4962,7 +4967,15 @@ const DEMO_BANKAK_PHONES = new Set(['0928887777', '0912345678', '0912000099']);
  */
 const pruneDemoTenantBankak = () => {
   const schema: any = db.getSchema();
-  if (schema.__demoBankakPrunedAt) return 0;
+  /*
+   * المشكلة التي أوقفت الإصلاح: كان الرقم 3109844 يبقى في الحقل رغم المسح،
+   * فيبدو للجميع أن «الإصلاح لم يحدث». السبب أن علامة «تم المسح» تُحفظ مرة
+   * واحدة، فإن عاد الرقم لأي سبب (بذرة قديمة، استرجاع نسخة، صف أُنشئ بعد
+   * الترقية) لن يُمسح بعدها أبداً.
+   * الآن نمسح قبل العلامة: أي رقم من القائمة المعروفة يُزال **قبل** فحص
+   * العلامة، فالمنطق لا يتوقف عن العمل. القائمة نفسها صارت أوسع لتشمل كل ما
+   * ظهر فعلاً في بيانات الإنتاج.
+   */
   let cleared = 0;
   for (const t of schema.tenants || []) {
     const acc = String(t?.settings?.bankakAccount || '');
@@ -4983,12 +4996,28 @@ const pruneDemoTenantBankak = () => {
     if (DEMO_BANKAK_PHONES.has(String(l?.sellerPhone || ''))) { l.sellerPhone = ''; cleared += 1; }
     if (DEMO_BANKAK_PHONES.has(String(l?.sellerWhatsapp || ''))) { l.sellerWhatsapp = ''; cleared += 1; }
   }
+  /*
+   * العلامة صارت للتوثيق فقط (متى آخر مسح) لا للبوابة — كان اعتمادها بوابةً
+   * يمنع أي مسح لاحق إلى الأبد.
+   */
   schema.__demoBankakPrunedAt = new Date().toISOString();
   if (cleared > 0) {
     db.commit();
     console.log('[payments] demo bankak accounts cleared:', cleared);
   }
   return cleared;
+};
+
+/**
+ * مسح خفيف لرقم الحساب التجريبي عند أي قراءة عامة.
+ * سبب وجوده: التاجر يفتح الكاشير أو صفحة متجره فلا يمرّ على مسار السداد،
+ * فيظل يرى الرقم العتيق. نُعيد الفحص مرة كل ٣٠ ثانية بدل كل طلب.
+ */
+let lastDemoPruneAt = 0;
+const ensureDemoBankakPruned = () => {
+  if (Date.now() - lastDemoPruneAt < 30_000) return;
+  lastDemoPruneAt = Date.now();
+  try { pruneDemoTenantBankak(); } catch { /* لا يُفشل الطلب */ }
 };
 
 const upgradeLegacyPaymentSettings = () => {
@@ -5511,6 +5540,33 @@ apiRouter.put('/admin/tenants/:id/phone', adminAuthMiddleware, (req, res) => {
     details: `تغيير رقم هاتف المتجر من ${previous || '—'} إلى ${cleanPhone}`,
   });
   res.json({ success: true, phone: cleanPhone, previousPhone: previous });
+});
+
+/**
+ * فحص وتنظيف أرقام الحساب التجريبية في متاجر الإنتاج.
+ * -------------------------------------------------------------------------
+ * السبب: الرقم `3109844` ظل يظهر في نافذة الدفع رغم إصلاح البذرة، لأن
+ * الصف محفوظ في قاعدة البيانات من قبل. هذا المسار (إدارة فقط) يعرض ما هو
+ * محفوظ فعلاً، ويمسح المعروف منه بالطلب `?fix=1` — ليُثبت الإصلاح بالدليل.
+ */
+apiRouter.get('/admin/maintenance/bank-accounts', adminAuthMiddleware, (req, res) => {
+  const schema: any = db.getSchema();
+  const rows = (schema.tenants || []).map((t: any) => ({
+    tenantId: t.id,
+    tradeName: t.tradeName || t.name,
+    bankakAccount: t.settings?.bankakAccount || '',
+    bankakAccountName: t.settings?.bankakAccountName || '',
+    bankakPhone: t.settings?.bankakPhone || '',
+    isDemo: DEMO_BANKAK_ACCOUNTS.has(String(t.settings?.bankakAccount || '')),
+  }));
+  const demo = rows.filter((r: any) => r.isDemo);
+
+  if (String(req.query.fix || '') === '1') {
+    /* المسح الفعلي — بلا بوابة علامة، وشامل لكل الحقول */
+    const cleared = pruneDemoTenantBankak();
+    return res.json({ success: true, fixed: cleared, before: demo, rows });
+  }
+  res.json({ demoCount: demo.length, demo, rows });
 });
 
 apiRouter.get('/admin/payments', adminAuthMiddleware, (req, res) => {
