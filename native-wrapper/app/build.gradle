@@ -19,6 +19,7 @@ android {
         buildConfigField "String", "HOST",      "\"${cfg("host", "sudan-online-store-eta.vercel.app")}\""
         buildConfigField "String", "START_URL", "\"${cfg("startUrl", "https://sudan-online-store-eta.vercel.app/?app=merchant")}\""
         buildConfigField "String", "THEME",     "\"${cfg("theme", "#047857")}\""
+        resValue "string", "app_name", cfg("label", "سند")
         buildConfigField "String", "UA_TAG",    "\"${cfg("uaTag", "SanadWrapper")}\""
     }
 
@@ -45,7 +46,9 @@ android {
     }
 
     applicationVariants.all { v ->
-        v.outputs.all { o -> o.outputFileName = "sanad-${cfg("appKey", "wrapper")}.apk" }
+        v.outputs.all { o ->
+            o.outputFileName = "sanad-${cfg("appKey", "wrapper")}-${cfg("versionName", "1.0.0")}-${o.versionCode}.apk"
+        }
     }
 }
 
