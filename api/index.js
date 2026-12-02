@@ -16,6 +16,11 @@ var __export = (target, all) => {
 // src/server/telegram.ts
 async function sendTelegram(text2, opts = {}) {
   if (!token()) return { sent: 0, skipped: "NOT_CONFIGURED" };
+  const print = fingerprint(text2);
+  const now = Date.now();
+  for (const [key, at] of recentSends) if (now - at > REPEAT_WINDOW_MS) recentSends.delete(key);
+  if (recentSends.has(print)) return { sent: 0, skipped: "DUPLICATE" };
+  recentSends.set(print, now);
   const ids = chatIds();
   if (ids.length === 0) return { sent: 0, skipped: "NO_CHAT_ID" };
   let sent = 0;
@@ -78,7 +83,7 @@ async function discoverChats() {
     };
   }
 }
-var token, chatIds, kindList, telegramConfigured, telegramChatCount, telegramEnabledFor, api, withTimeout, telegramStatus;
+var token, chatIds, kindList, telegramConfigured, telegramChatCount, telegramEnabledFor, api, withTimeout, recentSends, REPEAT_WINDOW_MS, fingerprint, telegramStatus;
 var init_telegram = __esm({
   "src/server/telegram.ts"() {
     token = () => String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
@@ -105,6 +110,9 @@ var init_telegram = __esm({
         clearTimeout(timer);
       }
     };
+    recentSends = /* @__PURE__ */ new Map();
+    REPEAT_WINDOW_MS = 10 * 60 * 1e3;
+    fingerprint = (text2) => `${text2.length}:${text2.slice(0, 80)}:${text2.slice(-40)}`;
     telegramStatus = () => ({
       configured: telegramConfigured(),
       chats: telegramChatCount(),
@@ -2802,6 +2810,33 @@ var Database = class {
       }
     } finally {
       await release();
+    }
+  }
+  /**
+   * إعادة قراءة جدول الإشعارات من Postgres فقط.
+   * ---------------------------------------------------------------------
+   * ليه: منع تكرار التنبيهات على قنوات خارجية (تلجرام). مفتاح «أُرسل اليوم»
+   * يُكتب في نسخة Vercel التي نفّذت الطلب؛ النسخة التالية كان دماغها فارغاً
+   * فترسل نفس التنبيه مرة أخرى. بقراءة الجدول قبل الفحص نضمن أن كل نسخة ترى
+   * ما كتبته الأخريات. خفيفة: جدول واحد ومحدود بـ300 صف.
+   */
+  async reloadNotifications() {
+    if (!isDbEnabled() || this.tableDefs.length === 0) return;
+    const def = this.tableDefs.find((d) => d.collection === "notifications");
+    if (!def) return;
+    try {
+      const loaded = await loadAll([def]);
+      const rows = loaded.notifications;
+      if (Array.isArray(rows) && rows.length > 0) {
+        const byId = /* @__PURE__ */ new Map();
+        for (const row of rows) byId.set(row.id, row);
+        for (const row of this.data.notifications || []) if (!byId.has(row.id)) byId.set(row.id, row);
+        this.data.notifications = [...byId.values()].sort(
+          (a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || "")
+        ).slice(0, 300);
+      }
+    } catch (err) {
+      console.warn("[db] reloadNotifications failed:", err?.message);
     }
   }
   /**
@@ -5800,6 +5835,8 @@ function getPublicKey() {
 }
 async function notify(input) {
   if (input.dedupeKey) {
+    await db.reloadNotifications().catch(() => {
+    });
     const existing = db.getNotificationByDedupeKey(input.dedupeKey);
     if (existing) {
       if (input.pushOnDuplicate) {
@@ -5822,6 +5859,8 @@ async function notify(input) {
   });
   await sendPush(input, notification).catch((err) => {
     console.warn("[push] send failed:", err?.message || err);
+  });
+  await db.flush({ lock: false }).catch(() => {
   });
   if (input.telegram !== false && telegramEnabledFor(input.kind)) {
     await sendTelegram(`*${input.title}*
@@ -5903,10 +5942,38 @@ async function notifyLowStock(tenantId, opts = {}) {
       linkTab: "inventory",
       tenantId,
       dedupeKey: key,
-      ntfy: false
+      ntfy: false,
+      /*
+       * لا تليجرام لكل صنف: فحص واحد قد يجد عشرة أصناف فيصل عشر رسائل في
+       * ثانية — وهي الشكوى نفسها. التجميع يحدث أدناه برسالة واحدة.
+       */
+      telegram: false
     });
     fresh.push(body);
     sent++;
+  }
+  if (fresh.length > 0 && telegramEnabledFor("low_stock")) {
+    const summaryKey = `low_stock_summary:${tenantId}:${day}`;
+    await db.reloadNotifications().catch(() => {
+    });
+    if (!db.hasNotificationKey(summaryKey)) {
+      const outOfStock = fresh.filter((l) => l.includes("\u0627\u0644\u0645\u062A\u0628\u0642\u064A 0 ")).length;
+      const head = fresh.slice(0, 4).map((l) => `\u2022 ${l}`).join("\n");
+      const rest = fresh.length > 4 ? `
+\u2022 \u0648${fresh.length - 4} \u0635\u0646\u0641\u0627\u064B \u0622\u062E\u0631 \u0641\u064A \u062A\u0628\u0648\u064A\u0628 \u0627\u0644\u0645\u062E\u0632\u0648\u0646` : "";
+      await notify({
+        app: "merchant",
+        kind: "low_stock",
+        title: outOfStock > 0 ? `\u062A\u0646\u0628\u064A\u0647 \u0645\u062E\u0632\u0648\u0646 \u2014 ${fresh.length} \u0635\u0646\u0641\u0627\u064B (${outOfStock} \u0646\u0627\u0641\u062F)` : `\u062A\u0646\u0628\u064A\u0647 \u0645\u062E\u0632\u0648\u0646 \u2014 ${fresh.length} \u0635\u0646\u0641\u0627\u064B`,
+        body: `${head}${rest}`,
+        linkTab: "inventory",
+        tenantId,
+        dedupeKey: summaryKey,
+        ntfy: false
+      });
+      await db.flush({ lock: false }).catch(() => {
+      });
+    }
   }
   if (fresh.length > 0 && opts.push === true && ntfyEnabledFor("low_stock")) {
     const head = fresh.slice(0, 4).join("\n\u2022 ");

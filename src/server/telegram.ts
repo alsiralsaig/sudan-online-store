@@ -59,12 +59,28 @@ const withTimeout = async (url: string, init?: RequestInit, ms = 8000) => {
   }
 };
 
+/*
+ * حارس تكرار محلي: نصوص متطابقة خلال ١٠ دقائق تُرسل مرة واحدة فقط.
+ * ---------------------------------------------------------------------
+ * Vercel يشغّل عدة نسخ من نفس الدالة، وكل نسخة قد تنفّذ نفس الفحص (تحميل
+ * التطبيق + الكرون + مسح يدوي). الجدول أدناه يمنع التكرار داخل النسخة،
+ * ومفتاح dedupeKey في قاعدة البيانات يمنعه بين النسخ.
+ */
+const recentSends = new Map<string, number>();
+const REPEAT_WINDOW_MS = 10 * 60 * 1000;
+const fingerprint = (text: string) => `${text.length}:${text.slice(0, 80)}:${text.slice(-40)}`;
+
 /** Sends one message to every configured chat. Never throws. */
 export async function sendTelegram(
   text: string,
   opts: { markdown?: boolean } = {}
 ): Promise<TelegramVerdict> {
   if (!token()) return { sent: 0, skipped: 'NOT_CONFIGURED' };
+  const print = fingerprint(text);
+  const now = Date.now();
+  for (const [key, at] of recentSends) if (now - at > REPEAT_WINDOW_MS) recentSends.delete(key);
+  if (recentSends.has(print)) return { sent: 0, skipped: 'DUPLICATE' };
+  recentSends.set(print, now);
   const ids = chatIds();
   if (ids.length === 0) return { sent: 0, skipped: 'NO_CHAT_ID' };
 

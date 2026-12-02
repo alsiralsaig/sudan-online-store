@@ -1672,6 +1672,35 @@ class Database {
   }
 
   /**
+   * إعادة قراءة جدول الإشعارات من Postgres فقط.
+   * ---------------------------------------------------------------------
+   * ليه: منع تكرار التنبيهات على قنوات خارجية (تلجرام). مفتاح «أُرسل اليوم»
+   * يُكتب في نسخة Vercel التي نفّذت الطلب؛ النسخة التالية كان دماغها فارغاً
+   * فترسل نفس التنبيه مرة أخرى. بقراءة الجدول قبل الفحص نضمن أن كل نسخة ترى
+   * ما كتبته الأخريات. خفيفة: جدول واحد ومحدود بـ300 صف.
+   */
+  public async reloadNotifications(): Promise<void> {
+    if (!isDbEnabled() || this.tableDefs.length === 0) return;
+    const def = this.tableDefs.find((d) => d.collection === 'notifications');
+    if (!def) return;
+    try {
+      const loaded = await loadAll([def]);
+      const rows = loaded.notifications;
+      if (Array.isArray(rows) && rows.length > 0) {
+        /* دمج بلا فقدان: أي إشعار في الذاكرة وغير موجود في القراءة يبقى */
+        const byId = new Map<string, any>();
+        for (const row of rows) byId.set(row.id, row);
+        for (const row of this.data.notifications || []) if (!byId.has(row.id)) byId.set(row.id, row);
+        this.data.notifications = [...byId.values()].sort(
+          (a: any, b: any) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
+        ).slice(0, 300);
+      }
+    } catch (err) {
+      console.warn('[db] reloadNotifications failed:', (err as Error)?.message);
+    }
+  }
+
+  /**
    * Atomic document counter. The advisory lock around the whole snapshot flush
    * is not enough for numbering: two instances can read the same max before
    * either flushes. This counter is incremented inside Postgres itself.

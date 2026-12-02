@@ -82,6 +82,9 @@ interface NotifyInput {
 /** Create the in-app notification and fire the push to matching devices. */
 export async function notify(input: NotifyInput): Promise<AppNotification> {
   if (input.dedupeKey) {
+    /* نحدّث الحالة من Postgres أولاً: النسخة الحالية من التطبيق قد تكون
+       لم ترَ المفتاح الذي كتبته نسخة أخرى قبل ثوانٍ. */
+    await db.reloadNotifications().catch(() => {});
     const existing = db.getNotificationByDedupeKey(input.dedupeKey);
     if (existing) {
       if (input.pushOnDuplicate) {
@@ -107,7 +110,22 @@ export async function notify(input: NotifyInput): Promise<AppNotification> {
     console.warn('[push] send failed:', err?.message || err);
   });
 
-  // Third channel: Telegram (free, no card). Best-effort, never blocks the feed.
+  /*
+   * الحفظ الفوري في قاعدة البيانات قبل أي إرسال.
+   * ---------------------------------------------------------------------
+   * ليه: كل إشعار يُخزَّن في الذاكرة ويُعلَّم «متسخاً» فقط، والتفريغ إلى
+   * Postgres يحدث في نهاية مسار الطلب. على Vercel كل طلب قد يعمل في نسخة
+   * مختلفة بذاكرة فارغة، فتقرأ `hasNotificationKey` «لا يوجد» وتُرسل نفس
+   * التنبيه مرة أخرى — وهذا سبب وصول 6 رسائل متكررة دفعة واحدة إلى تلجرام.
+   * الحفظ هنا يجعل المفتاح موجوداً لكل النسخ فوراً.
+   */
+  await db.flush({ lock: false }).catch(() => {});
+
+  /*
+   * تليجرام — قناة واحدة، مرة واحدة.
+   * kinds = 'all' تعني أن كل تنبيه يمرّ من هنا؛ ولهذا لا يجوز أن يرسل
+   * المستدعي رسالة ثانية بنفسه (راكم تنبيه تليجرام سابقاً في مسارات أخرى).
+   */
   if (input.telegram !== false && telegramEnabledFor(input.kind)) {
     await sendTelegram(`*${input.title}*\n\n${input.body}`).catch((err) => {
       console.warn('[telegram] send failed:', err?.message || err);
@@ -242,6 +260,11 @@ export async function notifyLowStock(
       tenantId,
       dedupeKey: key,
       ntfy: false,
+      /*
+       * لا تليجرام لكل صنف: فحص واحد قد يجد عشرة أصناف فيصل عشر رسائل في
+       * ثانية — وهي الشكوى نفسها. التجميع يحدث أدناه برسالة واحدة.
+       */
+      telegram: false,
     });
     fresh.push(body);
     sent++;
@@ -253,6 +276,32 @@ export async function notifyLowStock(
    * عند طلب العميل — فيتكرر التنبيه ٣–٤ مرات. الحساب الداخلي (الجرس) يظل
    * فورياً لكل صنف، أما الجوال فيوصله ملخّص واحد في اليوم.
    */
+  /*
+   * رسالة تلجرام واحدة لكل متجر في اليوم: عدد الأصناف + أهم أربعة أسماء.
+   * مفتاح dedupe يومي باسم المتجر يمنع تكرارها من نسخ Vercel المتعددة حتى
+   * لو نُفّذ الفحص عشر مرات في اليوم.
+   */
+  if (fresh.length > 0 && telegramEnabledFor('low_stock')) {
+    const summaryKey = `low_stock_summary:${tenantId}:${day}`;
+    await db.reloadNotifications().catch(() => {});
+    if (!db.hasNotificationKey(summaryKey)) {
+      const outOfStock = fresh.filter((l) => l.includes('المتبقي 0 ')).length;
+      const head = fresh.slice(0, 4).map((l) => `• ${l}`).join('\n');
+      const rest = fresh.length > 4 ? `\n• و${fresh.length - 4} صنفاً آخر في تبويب المخزون` : '';
+      await notify({
+        app: 'merchant',
+        kind: 'low_stock',
+        title: outOfStock > 0 ? `تنبيه مخزون — ${fresh.length} صنفاً (${outOfStock} نافد)` : `تنبيه مخزون — ${fresh.length} صنفاً`,
+        body: `${head}${rest}`,
+        linkTab: 'inventory',
+        tenantId,
+        dedupeKey: summaryKey,
+        ntfy: false,
+      });
+      await db.flush({ lock: false }).catch(() => {});
+    }
+  }
+
   if (fresh.length > 0 && opts.push === true && ntfyEnabledFor('low_stock')) {
     const head = fresh.slice(0, 4).join('\n• ');
     const rest = fresh.length > 4 ? `\n• و${fresh.length - 4} صنفاً آخر في تبويب المخزون` : '';
