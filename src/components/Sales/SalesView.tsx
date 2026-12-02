@@ -102,7 +102,11 @@ export const SalesView: React.FC<SalesViewProps> = ({
             : 'مدفوعة',
       seller: receiptSettings.storeName || 'منصة سند',
       sellerTaxNumber: receiptSettings.taxNumber,
+      /* رقم المتجر داخل نص الواتساب — ليصل العميل لصاحبه مباشرة */
+      sellerPhone: receiptSettings.phone,
       buyer: sale.customerName || 'عميل نقدي',
+      /* رقم العميل — بدونه يفتح واتساب بلا محادثة محددة */
+      buyerPhone: sale.customerPhone || '',
       payment:
         sale.paymentMethod === 'cash' ? 'كاش'
           : sale.paymentMethod === 'bankak' ? 'بنكك'

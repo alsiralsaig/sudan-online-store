@@ -9,6 +9,8 @@ import {
   Minus,
   Trash2,
   Printer,
+  MessageCircle,
+  Send,
   CheckCircle2,
   AlertCircle,
   Clock,
@@ -67,6 +69,8 @@ import { CopyBarcodeButton } from '../Common/CopyBarcodeButton.tsx';
 import { findByBarcodeOrSku, looksLikeBarcode, pastedBarcode, productMatchesSearch } from '../../lib/barcodeMatch.ts';
 import { PosPrinterModal } from './PosPrinterModal.tsx';
 import { LiveCameraSheet } from '../Common/LiveCameraSheet.tsx';
+import { buildReceiptWhatsAppText } from '../../lib/receiptText.ts';
+import { toWaDigits } from '../../lib/contact.ts';
 import { compressProductImage } from '../../lib/uploadProductMedia.ts';
 import { PosCustomerModal } from './PosCustomerModal.tsx';
 import { VoiceSaleAssistant } from './VoiceSaleAssistant.tsx';
@@ -767,7 +771,15 @@ export const PosView: React.FC<PosViewProps> = ({
     setPendingSale(null);
     setRecoveryBlocked(false);
     setSaleFollowUpWarning(null);
-    setCompletedSale(res.sale);
+    /*
+     * الخادم لا يُعيد `customerPhone` دائماً في كائن البيع، وبعد الحفظ
+     * تُفرَّغ حقول العميل — فيصل زر «إرسال واتساب» بلا رقم. نحتفظ بالرقم
+     * الذي كُتب فعلاً في هذه الفاتورة قبل التفريغ.
+     */
+    setCompletedSale({
+      ...res.sale,
+      customerPhone: res.sale.customerPhone || res.customer?.phone || customerPhone,
+    } as Sale);
     if (res.customer) {
       setSelectedCustomer(res.customer);
     }
@@ -812,6 +824,45 @@ export const PosView: React.FC<PosViewProps> = ({
       setSlipUploading(false);
     }
   }, []);
+
+  /**
+   * إرسال الفاتورة على واتساب: للعميل إن ترك رقمه، أو لصاحب المتجر.
+   * واتساب لا يسمح بإرفاق صورة عبر رابط، فيُرسل نص الفاتورة كاملاً —
+   * ويعمل على الجوال والكمبيوتر بلا أي إعداد في واتساب.
+   */
+  const sendInvoiceOnWhatsApp = (target: 'customer' | 'owner') => {
+    if (!completedSale) return;
+    const digits = toWaDigits(
+      target === 'customer' ? completedSale.customerPhone || '' : tenant?.phone || ''
+    );
+    if (!digits) {
+      if (target === 'owner') {
+        alert('لا يوجد رقم واتساب محفوظ للمتجر. اضبطه من «بيانات المتجر والتواصل».');
+        return;
+      }
+      /* عميل بلا رقم: نطلبه مرة واحدة بدل رفض الإرسال */
+      const entered = window.prompt('رقم واتساب العميل (مثال 0912345678):', '');
+      const enteredDigits = entered ? toWaDigits(entered) : '';
+      if (!enteredDigits) return;
+      setCompletedSale((prev) => (prev ? { ...prev, customerPhone: entered } as Sale : prev));
+      openWa(enteredDigits);
+      return;
+    }
+    openWa(digits);
+  };
+
+  const openWa = (digits: string) => {
+    if (!completedSale) return;
+    const text = buildReceiptWhatsAppText({
+      storeName: receiptSettings.storeName || tenant?.tradeName || tenant?.name || 'المتجر',
+      storePhone: tenant?.phone || '',
+      branchName: completedSale.branchName,
+      sale: completedSale,
+      bankakAccount: tenant?.settings?.bankakAccount || '',
+      bankakAccountName: tenant?.settings?.bankakAccountName || '',
+    });
+    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+  };
 
   // Submit Sale
   const handleFinalizeSale = () => saleSubmission.current.run(async () => {
@@ -2327,13 +2378,33 @@ export const PosView: React.FC<PosViewProps> = ({
             </div>
 
             {/* Modal Bottom Actions */}
-            <div className="p-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+            <div className="p-3 bg-slate-50 border-t border-slate-200 space-y-2">
+              {/* إرسال الفاتورة على واتساب — زر أساسي (طلب المالك) */}
               <button
-                onClick={() => setCompletedSale(null)}
-                className="w-full py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800"
+                onClick={() => sendInvoiceOnWhatsApp('customer')}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700"
               >
-                فاتورة جديدة
+                <MessageCircle className="h-4 w-4" />
+                إرسال الفاتورة واتساب — للعميل
               </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => sendInvoiceOnWhatsApp('owner')}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-600 py-2 text-[11.5px] font-bold text-emerald-800 hover:bg-emerald-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  لصاحب المتجر
+                </button>
+                <button
+                  onClick={() => setCompletedSale(null)}
+                  className="rounded-lg bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  فاتورة جديدة
+                </button>
+              </div>
+              <p className="text-center text-[10px] text-slate-500">
+                لا يُرسل تلقائياً — يفتح واتساب برسالة جاهزة، وتضغط «إرسال».
+              </p>
             </div>
           </div>
         </div>
