@@ -26,6 +26,7 @@ import {
   Loader2,
   Camera,
   ChevronDown,
+  Upload,
 } from 'lucide-react';
 import type { Product, Branch, BranchInventory, StockMovement } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
@@ -39,6 +40,7 @@ import {
 import { RateSourceLine } from '../Common/RateSourceLine.tsx';
 import { PRODUCT_UNITS, mergeUnit } from '../../lib/units.ts';
 import { InventoryAuditModal } from './InventoryAuditModal.tsx';
+import { CsvImportModal } from './CsvImportModal.tsx';
 import { CopyBarcodeButton } from '../Common/CopyBarcodeButton.tsx';
 import { LiveCameraSheet } from '../Common/LiveCameraSheet.tsx';
 import { CameraBarcodeScanner } from '../POS/CameraBarcodeScanner.tsx';
@@ -264,6 +266,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     branchId: string;
   } | null>(null);
   const [adjustDelta, setAdjustDelta] = useState<string>('0');
+  /* نافذة الاستيراد الجماعي — كانت مكتوبة بالكامل وغير موصولة بأي زر */
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [adjustReason, setAdjustReason] = useState('عجز جرد دوري ومطابقة رفوف');
   const [adjustType, setAdjustType] = useState<'adjustment' | 'damage_expired'>('adjustment');
 
@@ -733,6 +737,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           >
             <Plus className="w-4 h-4" />
             <span>إضافة صنف جديد</span>
+          </button>
+          )}
+
+          {canEditPrices && (
+          <button
+            onClick={() => setIsImportOpen(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+            title="أضف كل أصنافك دفعة واحدة: ملف Excel/CSV أو صور صفحة الدفتر"
+          >
+            <Upload className="w-4 h-4 text-emerald-400" />
+            <span>إضافة أصناف دفعة واحدة</span>
           </button>
           )}
 
@@ -2289,6 +2304,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         return <ProductDetailsModal key={detailsProduct.id} product={detailsProduct} branch={branch} stock={stock} stockReady={!isLoading} canEdit={canEditPrices} canViewCogs={canViewCogs}
           onClose={() => setDetailsProduct(null)} onChanged={() => { setDetailsProduct(null); onRefresh(); void loadData(); }} />;
       })()}
+
+      {/* الاستيراد الجماعي للأصناف (CSV / لصق / صور دفتر) */}
+      <CsvImportModal
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
+        branches={branches}
+        currentBranch={currentBranch}
+        onSuccess={(count) => {
+          setIsImportOpen(false);
+          onRefresh();
+          void loadData();
+          if (count > 0) setMsg({ type: 'success', text: `تم استيراد ${count} صنفاً بنجاح.` });
+        }}
+      />
 
       {/* Smart Inventory Audit Modal */}
       <InventoryAuditModal

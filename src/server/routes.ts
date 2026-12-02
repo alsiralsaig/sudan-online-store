@@ -2317,6 +2317,115 @@ apiRouter.post('/inventory/alerts/:id/dismiss', merchantAuthMiddleware, (req, re
   res.json({ success });
 });
 
+/**
+ * تحليل قائمة أصناف من صورة دفتر أو نص ملصق → صفوف منظمة.
+ * -------------------------------------------------------------------------
+ * الحاجة العملية: تاجر عنده ٣٠٠ صنف مكتوبة في دفتر، أو صور ملصقات.
+ * إدخالها واحداً واحداً = أسبوع عمل. هنا يرفع صور الدفتر (حتى ٦) أو يلصق
+ * نصاً، فيعود الجدول جاهزاً **للمراجعة** ثم الاستيراد بضغطة.
+ *
+ * لا نستورد شيئاً هنا — التحليل فقط. القرار للمستخدم: يراجع السعر
+ * والكود ويصحّح ما رآه خطأً، ثم يستورد. (الاستيراد مسار منفصل.)
+ *
+ * القواعد الصارمة للنموذج:
+ *  • لا يخترع صنفاً ليس في الصورة.
+ *  • ما لم يُقرأ بوضوح يبقى فارغاً بدل تخمينه.
+ *  • الأرقام تُعاد كأرقام لا نصوص (وليس فيها فواصل آلاف).
+ */
+apiRouter.post('/inventory/parse-list', merchantAuthMiddleware, async (req, res) => {
+  const { text, images } = req.body || {};
+  const hasText = typeof text === 'string' && text.trim().length > 2;
+  const imgs: string[] = Array.isArray(images)
+    ? images.filter((u: unknown) => typeof u === 'string' && /^data:image\//.test(u)).slice(0, 6)
+    : [];
+  if (!hasText && imgs.length === 0) {
+    return res.status(400).json({ error: 'أرسل صورة للأصناف أو الصق نصها.' });
+  }
+  if (!GEMINI_KEY()) {
+    return res.status(503).json({
+      error: 'AI_NOT_CONFIGURED',
+      message: 'التحليل الذكي غير مهيّأ على الخادم (GEMINI_API_KEY). استخدم ملف CSV أو الإدخال اليدوي.',
+    });
+  }
+
+  const instruction = [
+    'أنت تقرأ قائمة أصناف لمتجر سوداني وتحولها إلى JSON فقط بلا أي كلام آخر.',
+    'الشكل المطلوب: {"items":[{"name":"","sku":"","barcode":"","sellingPriceSdg":0,"purchaseCost":0,"initialStock":0,"unit":"","category":""}]}',
+    'قواعد إلزامية:',
+    '1) لا تخترع صنفاً غير موجود في الصورة أو النص إطلاقاً.',
+    '2) ما لا تقرأه بوضوح اتركه "" أو 0 — لا تخمّن.',
+    '3) الأسماء كما هي بلغتها (عربي أو إنجليزي) بلا ترجمة.',
+    '4) الأسعار أرقام فقط بلا فواصل آلاف ولا رمز عملة (34000 لا 34,000 ج.س).',
+    '5) الكود/الباركود انقله حرفياً كما هو حتى لو طويلاً؛ لا تُعدّل أرقامه.',
+    '6) الوحدة إن ذُكرت (كيس، قارورة، علبة، كرتونة، كيلو) وإلا "".',
+    '7) لا تكرر صنفاً مرتين في نفس الرد.',
+  ].join('\n');
+
+  const parts: any[] = [{ text: hasText ? `قائمة الأصناف:\n${String(text).slice(0, 12000)}` : 'استخرج الأصناف من هذه الصور.' }];
+  for (const img of imgs) {
+    const [head, b64] = img.split(',');
+    const mime = /data:([^;]+);/.exec(head)?.[1] || 'image/jpeg';
+    parts.push({ inlineData: { mimeType: mime, data: b64 } });
+  }
+
+  try {
+    const result = await geminiGenerate({
+      models: ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'],
+      contents: [{ role: 'user', parts }],
+      systemInstruction: instruction,
+      temperature: 0.1,
+      maxTokens: 4000,
+      timeoutMs: 45000,
+    });
+
+    if (!result.text) {
+      return res.status(502).json({
+        error: 'AI_FAILED',
+        message: 'تعذّر تحليل القائمة الآن. جرّب صورة أوضح، أو استخدم ملف CSV.',
+        detail: result.error,
+      });
+    }
+
+    /* نستخرج أول كائن JSON من الرد — النموذج قد يحيط به بأسوار كود */
+    const raw = result.text.replace(/```json|```/g, '').trim();
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    let parsed: any = null;
+    try {
+      parsed = start !== -1 && end > start ? JSON.parse(raw.slice(start, end + 1)) : null;
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || !Array.isArray(parsed.items)) {
+      return res.status(502).json({ error: 'AI_BAD_SHAPE', message: 'لم أفهم القائمة. جرّب صورة أوضح أو الصق النص.' });
+    }
+
+    /* تنظيف دفاعي: نضمن النوع ونمنع الأرقام السالبة والصفوف الفارغة */
+    const items = parsed.items
+      .filter((it: any) => it && typeof it.name === 'string' && it.name.trim())
+      .slice(0, 300)
+      .map((it: any) => ({
+        name: String(it.name).trim().slice(0, 140),
+        sku: String(it.sku || '').trim().slice(0, 60),
+        barcode: String(it.barcode || '').replace(/\s/g, '').slice(0, 40),
+        sellingPriceSdg: Math.max(0, Number(it.sellingPriceSdg) || 0),
+        purchaseCost: Math.max(0, Number(it.purchaseCost) || 0),
+        initialStock: Math.max(0, Number(it.initialStock) || 0),
+        unit: String(it.unit || '').trim().slice(0, 20),
+        category: String(it.category || '').trim().slice(0, 60),
+      }));
+
+    res.json({
+      success: items.length > 0,
+      items,
+      message: items.length ? `قُرئ ${items.length} صنفاً — راجع الأسعار والأكواد قبل الاستيراد.` : 'لم أجد أصنافاً في المصدر.',
+    });
+  } catch (err) {
+    console.error('[inventory] parse-list failed:', err);
+    res.status(500).json({ error: 'PARSE_FAILED', message: 'تعذّر التحليل. جرّب مرة أخرى.' });
+  }
+});
+
 // POST /inventory/import-csv - Bulk import products and opening stock from CSV
 apiRouter.post('/inventory/import-csv', merchantAuthMiddleware, (req, res) => {
   const authReq = req as AuthenticatedRequest;

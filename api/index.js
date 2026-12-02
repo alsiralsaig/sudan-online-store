@@ -9259,6 +9259,86 @@ apiRouter.post("/inventory/alerts/:id/dismiss", merchantAuthMiddleware, (req, re
   const success = db.dismissInventoryAlert(authReq.tenantId, req.params.id);
   res.json({ success });
 });
+apiRouter.post("/inventory/parse-list", merchantAuthMiddleware, async (req, res) => {
+  const { text: text2, images } = req.body || {};
+  const hasText = typeof text2 === "string" && text2.trim().length > 2;
+  const imgs = Array.isArray(images) ? images.filter((u) => typeof u === "string" && /^data:image\//.test(u)).slice(0, 6) : [];
+  if (!hasText && imgs.length === 0) {
+    return res.status(400).json({ error: "\u0623\u0631\u0633\u0644 \u0635\u0648\u0631\u0629 \u0644\u0644\u0623\u0635\u0646\u0627\u0641 \u0623\u0648 \u0627\u0644\u0635\u0642 \u0646\u0635\u0647\u0627." });
+  }
+  if (!GEMINI_KEY()) {
+    return res.status(503).json({
+      error: "AI_NOT_CONFIGURED",
+      message: "\u0627\u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0630\u0643\u064A \u063A\u064A\u0631 \u0645\u0647\u064A\u0651\u0623 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 (GEMINI_API_KEY). \u0627\u0633\u062A\u062E\u062F\u0645 \u0645\u0644\u0641 CSV \u0623\u0648 \u0627\u0644\u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u064A\u062F\u0648\u064A."
+    });
+  }
+  const instruction = [
+    "\u0623\u0646\u062A \u062A\u0642\u0631\u0623 \u0642\u0627\u0626\u0645\u0629 \u0623\u0635\u0646\u0627\u0641 \u0644\u0645\u062A\u062C\u0631 \u0633\u0648\u062F\u0627\u0646\u064A \u0648\u062A\u062D\u0648\u0644\u0647\u0627 \u0625\u0644\u0649 JSON \u0641\u0642\u0637 \u0628\u0644\u0627 \u0623\u064A \u0643\u0644\u0627\u0645 \u0622\u062E\u0631.",
+    '\u0627\u0644\u0634\u0643\u0644 \u0627\u0644\u0645\u0637\u0644\u0648\u0628: {"items":[{"name":"","sku":"","barcode":"","sellingPriceSdg":0,"purchaseCost":0,"initialStock":0,"unit":"","category":""}]}',
+    "\u0642\u0648\u0627\u0639\u062F \u0625\u0644\u0632\u0627\u0645\u064A\u0629:",
+    "1) \u0644\u0627 \u062A\u062E\u062A\u0631\u0639 \u0635\u0646\u0641\u0627\u064B \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0627\u0644\u0635\u0648\u0631\u0629 \u0623\u0648 \u0627\u0644\u0646\u0635 \u0625\u0637\u0644\u0627\u0642\u0627\u064B.",
+    '2) \u0645\u0627 \u0644\u0627 \u062A\u0642\u0631\u0623\u0647 \u0628\u0648\u0636\u0648\u062D \u0627\u062A\u0631\u0643\u0647 "" \u0623\u0648 0 \u2014 \u0644\u0627 \u062A\u062E\u0645\u0651\u0646.',
+    "3) \u0627\u0644\u0623\u0633\u0645\u0627\u0621 \u0643\u0645\u0627 \u0647\u064A \u0628\u0644\u063A\u062A\u0647\u0627 (\u0639\u0631\u0628\u064A \u0623\u0648 \u0625\u0646\u062C\u0644\u064A\u0632\u064A) \u0628\u0644\u0627 \u062A\u0631\u062C\u0645\u0629.",
+    "4) \u0627\u0644\u0623\u0633\u0639\u0627\u0631 \u0623\u0631\u0642\u0627\u0645 \u0641\u0642\u0637 \u0628\u0644\u0627 \u0641\u0648\u0627\u0635\u0644 \u0622\u0644\u0627\u0641 \u0648\u0644\u0627 \u0631\u0645\u0632 \u0639\u0645\u0644\u0629 (34000 \u0644\u0627 34,000 \u062C.\u0633).",
+    "5) \u0627\u0644\u0643\u0648\u062F/\u0627\u0644\u0628\u0627\u0631\u0643\u0648\u062F \u0627\u0646\u0642\u0644\u0647 \u062D\u0631\u0641\u064A\u0627\u064B \u0643\u0645\u0627 \u0647\u0648 \u062D\u062A\u0649 \u0644\u0648 \u0637\u0648\u064A\u0644\u0627\u064B\u061B \u0644\u0627 \u062A\u064F\u0639\u062F\u0651\u0644 \u0623\u0631\u0642\u0627\u0645\u0647.",
+    '6) \u0627\u0644\u0648\u062D\u062F\u0629 \u0625\u0646 \u0630\u064F\u0643\u0631\u062A (\u0643\u064A\u0633\u060C \u0642\u0627\u0631\u0648\u0631\u0629\u060C \u0639\u0644\u0628\u0629\u060C \u0643\u0631\u062A\u0648\u0646\u0629\u060C \u0643\u064A\u0644\u0648) \u0648\u0625\u0644\u0627 "".',
+    "7) \u0644\u0627 \u062A\u0643\u0631\u0631 \u0635\u0646\u0641\u0627\u064B \u0645\u0631\u062A\u064A\u0646 \u0641\u064A \u0646\u0641\u0633 \u0627\u0644\u0631\u062F."
+  ].join("\n");
+  const parts = [{ text: hasText ? `\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0623\u0635\u0646\u0627\u0641:
+${String(text2).slice(0, 12e3)}` : "\u0627\u0633\u062A\u062E\u0631\u062C \u0627\u0644\u0623\u0635\u0646\u0627\u0641 \u0645\u0646 \u0647\u0630\u0647 \u0627\u0644\u0635\u0648\u0631." }];
+  for (const img of imgs) {
+    const [head, b64] = img.split(",");
+    const mime = /data:([^;]+);/.exec(head)?.[1] || "image/jpeg";
+    parts.push({ inlineData: { mimeType: mime, data: b64 } });
+  }
+  try {
+    const result = await geminiGenerate({
+      models: ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.5-flash"],
+      contents: [{ role: "user", parts }],
+      systemInstruction: instruction,
+      temperature: 0.1,
+      maxTokens: 4e3,
+      timeoutMs: 45e3
+    });
+    if (!result.text) {
+      return res.status(502).json({
+        error: "AI_FAILED",
+        message: "\u062A\u0639\u0630\u0651\u0631 \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0622\u0646. \u062C\u0631\u0651\u0628 \u0635\u0648\u0631\u0629 \u0623\u0648\u0636\u062D\u060C \u0623\u0648 \u0627\u0633\u062A\u062E\u062F\u0645 \u0645\u0644\u0641 CSV.",
+        detail: result.error
+      });
+    }
+    const raw = result.text.replace(/```json|```/g, "").trim();
+    const start = raw.indexOf("{");
+    const end = raw.lastIndexOf("}");
+    let parsed = null;
+    try {
+      parsed = start !== -1 && end > start ? JSON.parse(raw.slice(start, end + 1)) : null;
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || !Array.isArray(parsed.items)) {
+      return res.status(502).json({ error: "AI_BAD_SHAPE", message: "\u0644\u0645 \u0623\u0641\u0647\u0645 \u0627\u0644\u0642\u0627\u0626\u0645\u0629. \u062C\u0631\u0651\u0628 \u0635\u0648\u0631\u0629 \u0623\u0648\u0636\u062D \u0623\u0648 \u0627\u0644\u0635\u0642 \u0627\u0644\u0646\u0635." });
+    }
+    const items = parsed.items.filter((it) => it && typeof it.name === "string" && it.name.trim()).slice(0, 300).map((it) => ({
+      name: String(it.name).trim().slice(0, 140),
+      sku: String(it.sku || "").trim().slice(0, 60),
+      barcode: String(it.barcode || "").replace(/\s/g, "").slice(0, 40),
+      sellingPriceSdg: Math.max(0, Number(it.sellingPriceSdg) || 0),
+      purchaseCost: Math.max(0, Number(it.purchaseCost) || 0),
+      initialStock: Math.max(0, Number(it.initialStock) || 0),
+      unit: String(it.unit || "").trim().slice(0, 20),
+      category: String(it.category || "").trim().slice(0, 60)
+    }));
+    res.json({
+      success: items.length > 0,
+      items,
+      message: items.length ? `\u0642\u064F\u0631\u0626 ${items.length} \u0635\u0646\u0641\u0627\u064B \u2014 \u0631\u0627\u062C\u0639 \u0627\u0644\u0623\u0633\u0639\u0627\u0631 \u0648\u0627\u0644\u0623\u0643\u0648\u0627\u062F \u0642\u0628\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F.` : "\u0644\u0645 \u0623\u062C\u062F \u0623\u0635\u0646\u0627\u0641\u0627\u064B \u0641\u064A \u0627\u0644\u0645\u0635\u062F\u0631."
+    });
+  } catch (err) {
+    console.error("[inventory] parse-list failed:", err);
+    res.status(500).json({ error: "PARSE_FAILED", message: "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u062D\u0644\u064A\u0644. \u062C\u0631\u0651\u0628 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+  }
+});
 apiRouter.post("/inventory/import-csv", merchantAuthMiddleware, (req, res) => {
   const authReq = req;
   const { branchId, items } = req.body;

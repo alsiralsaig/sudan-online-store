@@ -1128,6 +1128,33 @@ class ApiClient {
     });
   }
 
+  /**
+   * تحليل قائمة أصناف (صورة دفتر أو نص ملصق) إلى صفوف منظمة.
+   * ------------------------------------------------------------------
+   * التاجر عنده الأصناف مكتوبة في دفتر أو على ملصقات؛ لا يريد كتابة
+   * مئة صنف يدوياً. نرسل الصور/النص ونستلم الصفوف جاهزة للمراجعة،
+   * ثم يستوردها بنفس مسار الاستيراد.
+   */
+  public async parseProductList(input: { text?: string; images?: string[] }): Promise<{
+    success: boolean;
+    items: Array<{
+      name: string;
+      sku?: string;
+      barcode?: string;
+      sellingPriceSdg?: number;
+      purchaseCost?: number;
+      initialStock?: number;
+      unit?: string;
+      category?: string;
+    }>;
+    message?: string;
+  }> {
+    return this.request('/inventory/parse-list', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
   /** رفع صورة إشعار التحويل (مسار مخصص للتاجر). */
   public async uploadSubscriptionSlip(dataUrl: string): Promise<{ success: boolean; url: string }> {
     return this.request('/subscriptions/upload-slip', {

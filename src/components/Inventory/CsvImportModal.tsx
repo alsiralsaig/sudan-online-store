@@ -11,6 +11,7 @@ import {
   ArrowRight,
   HelpCircle,
   RefreshCw,
+  Camera,
 } from 'lucide-react';
 import type { Branch, Product } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
@@ -61,11 +62,79 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     count: number;
     errors: string[];
   } | null>(null);
-  const [activeInputMode, setActiveInputMode] = useState<'upload' | 'paste'>('upload');
+  const [activeInputMode, setActiveInputMode] = useState<'upload' | 'paste' | 'photo'>('upload');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!isOpen) return null;
+
+  /*
+   * الوضع الثالث: قائمة الأصناف في صورة دفتر أو ملصقات.
+   * ---------------------------------------------------------------------
+   * السؤال الذي دفع لهذا: «لو في طريقة لإضافة كل الأصناف بأسمائها
+   * وأكوادها دفعة واحدة». الوضعان الموجودان يحتاجان ملفاً منسّقاً؛
+   * وتاجر عنده الأصناف في دفتر لا يملك ملفاً. هنا يصوّر الدفتر
+   * بالكاميرا فتتحول الصفحات إلى جدول للمراجعة قبل الاستيراد.
+   */
+  const [aiImages, setAiImages] = useState<string[]>([]);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const aiCameraRef = useRef<boolean>(false);
+
+  const toDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('تعذّر قراءة الصورة'));
+      reader.readAsDataURL(file);
+    });
+
+  const addAiImage = async (file: File) => {
+    setAiError('');
+    try {
+      const dataUrl = await toDataUrl(file);
+      setAiImages((prev) => [...prev, dataUrl].slice(0, 6));
+    } catch {
+      setAiError('تعذّر قراءة الصورة، حاول مرة أخرى.');
+    }
+  };
+
+  const runAiParse = async () => {
+    if (aiImages.length === 0) return;
+    setAiBusy(true);
+    setAiError('');
+    setImportResult(null);
+    try {
+      const res = await api.parseProductList({ images: aiImages });
+      const rows = (res.items || []).map((it) => {
+        const price = Number(it.sellingPriceSdg) || 0;
+        return {
+          name: it.name,
+          sellingPriceSdg: price,
+          purchaseCost: Number(it.purchaseCost) || 0,
+          initialStock: Number(it.initialStock) || 0,
+          minStockAlert: 5,
+          sku: it.sku || '',
+          barcode: it.barcode || '',
+          category: it.category || 'عام',
+          unit: it.unit || 'حبة',
+          isTaxExempt: false,
+          trackInventory: true,
+          isValid: price > 0,
+          error: price > 0 ? undefined : 'سعر البيع مطلوب — اكتبه قبل الاستيراد',
+        } as ParsedCsvRow;
+      });
+      if (rows.length === 0) {
+        setAiError(res.message || 'لم أجد أصنافاً في هذه الصور. جرّب صورة أوضح.');
+      } else {
+        setParsedRows(rows);
+      }
+    } catch (err: any) {
+      setAiError(err?.message || 'تعذّر تحليل الصور. جرّب صورة أوضح أو استخدم ملف CSV.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   // Download Sample CSV Template
   const handleDownloadTemplate = () => {
@@ -267,18 +336,31 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   };
 
   // Handle file select
+  /**
+   * نفس الحقل يخدم الوضعين: ملف CSV أو صورة صفحة دفتر.
+   * نختار بالنية (aiCameraRef) وبالنوع: صورة → تحليل ذكي، وإلا → CSV.
+   */
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
-    if (selected) {
-      setFile(selected);
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const text = event.target?.result as string;
-        setRawText(text);
-        parseCsvText(text);
-      };
-      reader.readAsText(selected, 'UTF-8');
+    /* نصفّر الحقل حتى يعمل اختيار نفس الملف مرة أخرى */
+    e.target.value = '';
+    if (!selected) return;
+
+    const isImage = /^image\//.test(selected.type);
+    if (aiCameraRef.current || isImage) {
+      aiCameraRef.current = false;
+      void addAiImage(selected);
+      return;
     }
+
+    setFile(selected);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target?.result as string;
+      setRawText(text);
+      parseCsvText(text);
+    };
+    reader.readAsText(selected, 'UTF-8');
   };
 
   // Handle Drag & Drop
@@ -452,23 +534,113 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               <FileText className="w-3.5 h-3.5" />
               <span>لصق نص CSV يدوياً</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveInputMode('photo')}
+              className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+                activeInputMode === 'photo'
+                  ? 'bg-emerald-700 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>صور من الدفتر (ذكي)</span>
+            </button>
           </div>
 
+          {/*
+            حقل ملف واحد لكل الأوضاع.
+            كان الحقل داخل فرع «رفع CSV» فقط، فزر «تصوير صفحة» في وضع
+            الصور يضغط حقلًا غير موجود في الصفحة (fileInputRef = null)
+            فلا يحدث شيء. الآن الحقل مركّب دائماً، والوضع يحدد نوعه.
+          */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={activeInputMode === 'photo' ? 'image/*' : '.csv,image/*'}
+            {...(activeInputMode === 'photo' && aiCameraRef.current ? { capture: 'environment' as const } : {})}
+            onChange={handleFileChange}
+            className="hidden"
+          />
+
           {/* Input Method Content */}
-          {activeInputMode === 'upload' ? (
+          {activeInputMode === 'photo' ? (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3 text-xs">
+              <div>
+                <p className="font-black text-emerald-900">صوّر صفحة الدفتر أو الملصقات</p>
+                <p className="mt-1 text-emerald-900/75 leading-relaxed">
+                  الكاميرا تقرأ الأسماء والأكواد والأسعار وتضعها في الجدول أدناه.
+                  <span className="font-bold"> راجعها قبل الاستيراد</span> — ما لم يُقرأ بوضوح يبقى فارغاً ولا يُخمَّن.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => { aiCameraRef.current = true; fileInputRef.current?.click(); }}
+                  className="flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 font-black text-white"
+                >
+                  <Camera className="w-4 h-4" /> تصوير صفحة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { aiCameraRef.current = false; fileInputRef.current?.click(); }}
+                  className="flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 font-bold text-emerald-800"
+                >
+                  <Upload className="w-4 h-4" /> اختيار من الصور
+                </button>
+                {aiImages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => { setAiImages([]); setParsedRows([]); setAiError(''); }}
+                    className="rounded-lg px-3 py-2 font-bold text-rose-700 hover:bg-rose-50"
+                  >
+                    مسح الكل
+                  </button>
+                )}
+              </div>
+
+              {aiImages.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {aiImages.map((src, i) => (
+                    <div key={i} className="relative">
+                      <img src={src} alt={`صفحة ${i + 1}`} className="h-20 w-20 rounded-lg border border-emerald-300 object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setAiImages((prev) => prev.filter((_, idx) => idx !== i))}
+                        className="absolute -top-1.5 -left-1.5 rounded-full bg-rose-600 p-0.5 text-white"
+                        aria-label="حذف الصورة"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {aiImages.length > 0 && (
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => void runAiParse()}
+                  className="w-full rounded-xl bg-slate-900 py-2.5 font-black text-white disabled:opacity-60 flex items-center justify-center gap-2"
+                >
+                  {aiBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}
+                  {aiBusy ? 'جارٍ قراءة الصور...' : `اقرأ ${aiImages.length} صورة وحوّلها لجدول`}
+                </button>
+              )}
+
+              {aiError && (
+                <p className="rounded-lg border border-rose-200 bg-rose-50 p-2 font-bold text-rose-800">{aiError}</p>
+              )}
+            </div>
+          ) : activeInputMode === 'upload' ? (
             <div
               onDragOver={(e) => e.preventDefault()}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
               className="border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/20 rounded-2xl p-8 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-3"
             >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv"
-                onChange={handleFileChange}
-                className="hidden"
-              />
               <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
                 <Upload className="w-6 h-6" />
               </div>
