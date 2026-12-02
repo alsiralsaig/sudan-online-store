@@ -53,6 +53,7 @@ import type {
   AppNotification,
   MarketBanner,
   PushSubscriptionRecord,
+  ProductReviewRecord,
 } from '../types/index.ts';
 
 export interface DatabaseSchema {
@@ -84,6 +85,8 @@ export interface DatabaseSchema {
   purchases: Purchase[];
   auditLogs: AuditLog[];
   albandarListings: AlbandarListing[];
+  /** تقييمات المتسوّقين — مصدر واحد يقرأه متجر الجمهور وكاشير العرض */
+  productReviews: ProductReviewRecord[];
   albandarShowrooms: AlbandarShowroom[];
   kitchenTickets: KitchenTicket[];
   recurringExpenses: RecurringExpense[];
@@ -2385,6 +2388,7 @@ class Database {
       purchases: INITIAL_PURCHASES,
       auditLogs: INITIAL_AUDIT_LOGS,
       albandarListings: INITIAL_ALBANDAR_LISTINGS,
+      productReviews: [],
       albandarShowrooms: INITIAL_ALBANDAR_SHOWROOMS,
       recurringExpenses: INITIAL_RECURRING_EXPENSES,
       promotions: INITIAL_PROMOTIONS,

@@ -3343,6 +3343,7 @@ var Database = class {
       purchases: INITIAL_PURCHASES,
       auditLogs: INITIAL_AUDIT_LOGS,
       albandarListings: INITIAL_ALBANDAR_LISTINGS,
+      productReviews: [],
       albandarShowrooms: INITIAL_ALBANDAR_SHOWROOMS,
       recurringExpenses: INITIAL_RECURRING_EXPENSES,
       promotions: INITIAL_PROMOTIONS,
@@ -7654,6 +7655,47 @@ apiRouter.get("/auth/merchant/me", merchantAuthMiddleware, (req, res) => {
   const { merchantCodeHash: _h, ...safe } = tenant;
   res.json({ authenticated: true, role: "merchant", tenant: safe });
 });
+var reviewSummaryOf = (tenantId) => {
+  const map = /* @__PURE__ */ new Map();
+  for (const r of db.getSchema().productReviews || []) {
+    if (r.tenantId !== tenantId) continue;
+    const cur = map.get(r.productId) || { total: 0, count: 0 };
+    cur.total += Number(r.rating) || 0;
+    cur.count += 1;
+    map.set(r.productId, cur);
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const [pid, v] of map) out.set(pid, { average: Math.round(v.total / v.count * 10) / 10, count: v.count });
+  return out;
+};
+apiRouter.get("/products/:id/reviews", (req, res) => {
+  const rows = (db.getSchema().productReviews || []).filter((r) => r.productId === req.params.id).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 100);
+  const average = rows.length ? rows.reduce((s, r) => s + r.rating, 0) / rows.length : 0;
+  res.json({ reviews: rows, summary: { average: Math.round(average * 10) / 10, count: rows.length } });
+});
+apiRouter.post("/products/:id/reviews", (req, res) => {
+  const { rating, comment, customerName } = req.body || {};
+  const stars = Number(rating);
+  if (!Number.isFinite(stars) || stars < 1 || stars > 5) {
+    return res.status(400).json({ error: "\u0627\u062E\u062A\u0631 \u062A\u0642\u064A\u064A\u0645\u0627\u064B \u0645\u0646 1 \u0625\u0644\u0649 5 \u0646\u062C\u0648\u0645." });
+  }
+  const product = db.getSchema().products.find((p) => p.id === req.params.id);
+  if (!product) return res.status(404).json({ error: "\u0627\u0644\u0635\u0646\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+  if (!db.getSchema().productReviews) db.getSchema().productReviews = [];
+  const row = {
+    id: newId("rev"),
+    tenantId: product.tenantId,
+    productId: product.id,
+    customerName: String(customerName || "").trim().slice(0, 60) || "\u0645\u062A\u0633\u0648\u0651\u0642",
+    rating: Math.round(stars),
+    comment: String(comment || "").trim().slice(0, 500) || void 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    isVerifiedPurchase: false
+  };
+  db.getSchema().productReviews.push(row);
+  db.commit();
+  res.json({ success: true, review: row });
+});
 apiRouter.get("/market/stores", (req, res) => {
   const schema = db.getSchema();
   const productsByTenant = /* @__PURE__ */ new Map();
@@ -7770,6 +7812,7 @@ apiRouter.get("/market/catalog", (req, res) => {
     (t) => t.status !== "suspended" && (t.accountSegment || "retailer") === "retailer"
   );
   const tenantById = new Map(activeTenants.map((t) => [t.id, t]));
+  const summaryByTenant = new Map(activeTenants.map((t) => [t.id, reviewSummaryOf(t.id)]));
   const category = String(req.query.category || "").trim();
   const search = String(req.query.search || "").trim().toLowerCase();
   const limit = Math.min(Number(req.query.limit) || 120, 300);
@@ -7790,6 +7833,11 @@ apiRouter.get("/market/catalog", (req, res) => {
       storeName: t.tradeName || t.name,
       storeSlug: t.slug,
       city: t.city,
+      /* سعر ما قبل الخصم + ملخص التقييم — للعرض في بطاقة المنتج */
+      compareAtPriceSdg: p.compareAtPriceSdg,
+      description: p.description,
+      packaging: p.packaging,
+      reviewSummary: summaryByTenant.get(p.tenantId)?.get(p.id) || { average: 0, count: 0 },
       isPreOrder: p.isPreOrderAllowed ?? p.allowPreOrder ?? false,
       inStock: (p.currentStock ?? 0) > 0 || schema.branchInventories.some((i) => i.productId === p.id && i.quantity > 0),
       createdAt: p.createdAt
@@ -8871,6 +8919,8 @@ apiRouter.post("/products", merchantAuthMiddleware, (req, res) => {
     /* صور إضافية (حتى 3) + العبوة + المقاسات الاختيارية — كل أنواع الأصناف */
     imageUrls: Array.isArray(req.body?.imageUrls) ? req.body.imageUrls.filter((u) => typeof u === "string" && u.trim()).slice(0, 3).map((u) => String(u).slice(0, 2048)) : void 0,
     packaging: req.body?.packaging ? String(req.body.packaging).slice(0, 120) : void 0,
+    /* سعر ما قبل الخصم — للعرض فقط (شطب + نسبة)، لا يدخل في أي حساب */
+    compareAtPriceSdg: Number(req.body?.compareAtPriceSdg) > Number(sellingPriceSdg) ? Number(req.body.compareAtPriceSdg) : void 0,
     variants: Array.isArray(req.body?.variants) ? req.body.variants.filter((v) => typeof v === "string" && v.trim()).slice(0, 30).map((v) => String(v).slice(0, 40)) : void 0,
     expiryDate: expiryDate && !Number.isNaN(Date.parse(String(expiryDate))) ? String(expiryDate) : void 0,
     /* تاريخ الإنتاج — يُستخدم لحساب الصلاحية وعرض «أنتج في / ينتهي في» */
@@ -8950,6 +9000,10 @@ apiRouter.put("/products/:id", merchantAuthMiddleware, requireProductEditor, (re
     const list2 = Array.isArray(body.imageUrls) ? body.imageUrls : [];
     const clean = list2.filter((u) => typeof u === "string" && u.trim()).slice(0, 3).map((u) => u.slice(0, 2048));
     product.imageUrls = clean.length ? clean : void 0;
+  }
+  if ("compareAtPriceSdg" in body) {
+    const cmp = Number(body.compareAtPriceSdg);
+    product.compareAtPriceSdg = Number.isFinite(cmp) && cmp > product.sellingPriceSdg ? Math.round(cmp) : void 0;
   }
   if ("packaging" in body) {
     const raw = String(body.packaging ?? "").trim();
@@ -10003,14 +10057,22 @@ apiRouter.get("/storefront/:slug", (req, res) => {
       message: "\u0627\u0644\u0645\u0639\u0631\u0648\u0636\u0627\u062A \u0645\u062A\u0627\u062D\u0629 \u0644\u0639\u0645\u0644\u0627\u0621 VIP \u2014 \u0631\u0642\u0650\u0651 \u062D\u0633\u0627\u0628\u0643 \u0625\u0644\u0649 VIP \u0644\u062A\u062A\u0645\u0643\u0646 \u0645\u0646 \u0645\u0634\u0627\u0647\u062F\u0629 \u0627\u0644\u0645\u0639\u0631\u0648\u0636\u0627\u062A"
     });
   }
+  const reviewMap = reviewSummaryOf(tenant.id);
   const products = db.getSchema().products.filter((p) => p.tenantId === tenant.id && p.isActive !== false).map((p) => ({
     id: p.id,
     name: p.name,
     category: p.category,
     unit: p.unit,
     sellingPriceSdg: p.sellingPriceSdg,
+    /* عرض فقط: السعر قبل الخصم + الوصف + العبوة + الصور + المقاسات */
+    compareAtPriceSdg: p.compareAtPriceSdg,
+    description: p.description,
+    packaging: p.packaging,
+    variants: p.variants,
     imageUrl: p.imageUrl,
-    videoUrl: p.videoUrl
+    imageUrls: p.imageUrls,
+    videoUrl: p.videoUrl,
+    reviewSummary: reviewMap.get(p.id) || { average: 0, count: 0 }
   }));
   const branches = db.getSchema().branches.filter((b) => b.tenantId === tenant.id && b.isActive).map((b) => ({ id: b.id, name: b.name, city: b.city, address: b.address, phone: b.phone }));
   res.json({

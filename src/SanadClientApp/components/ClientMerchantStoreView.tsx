@@ -159,9 +159,32 @@ export const ClientMerchantStoreView: React.FC<Props> = ({ slug, fallbackName, o
                   <div className="p-2.5 flex-1 flex flex-col gap-1">
                     <h3 className="text-[12px] font-bold text-slate-900 line-clamp-2 leading-snug">{p.name}</h3>
                     {p.category ? <p className="text-[10px] text-slate-400">{p.category}</p> : null}
-                    <p className="text-[13px] font-black text-emerald-800">
-                      {(p.sellingPriceSdg || 0).toLocaleString('en-US')} ج.س
-                    </p>
+                    <div className="flex flex-wrap items-baseline gap-1">
+                      <p className="text-[13px] font-black text-emerald-800">
+                        {(p.sellingPriceSdg || 0).toLocaleString('en-US')} ج.س
+                      </p>
+                      {(() => {
+                        const cmp = Number((p as any).compareAtPriceSdg || 0);
+                        const now = Number(p.sellingPriceSdg || 0);
+                        if (!(cmp > now) || now <= 0) return null;
+                        const pct = Math.round(((cmp - now) / cmp) * 100);
+                        return (
+                          <>
+                            <span className="font-mono text-[10px] text-slate-400 line-through">{cmp.toLocaleString('en-US')}</span>
+                            <span className="rounded bg-rose-600 px-1 py-0.5 text-[9px] font-black text-white">-{pct}%</span>
+                          </>
+                        );
+                      })()}
+                    </div>
+                    {(p as any).reviewSummary && (p as any).reviewSummary.count > 0 ? (
+                      <div className="flex items-center gap-0.5">
+                        <span className="text-[11px] text-amber-500">★</span>
+                        <span className="font-mono text-[10px] font-bold text-slate-700">
+                          {Number((p as any).reviewSummary.average).toFixed(1)}
+                        </span>
+                        <span className="font-mono text-[9px] text-slate-400">({(p as any).reviewSummary.count})</span>
+                      </div>
+                    ) : null}
                     {phone ? (
                       <a
                         href={waHref(

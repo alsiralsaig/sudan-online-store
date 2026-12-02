@@ -1,6 +1,9 @@
 import React from 'react';
 import { X, Plus, ShoppingCart, Package, Tag, Ruler, Share2, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Product } from '../../types/index.ts';
+import { PriceWithDiscount } from '../Common/PriceWithDiscount.tsx';
+import { StarRating } from '../Common/StarRating.tsx';
+import { api } from '../../lib/api.ts';
 
 interface Props {
   product: Product;
@@ -23,6 +26,29 @@ export const ProductQuickView: React.FC<Props> = ({ product, onClose, onAdd, onA
   );
   const [index, setIndex] = React.useState(0);
   const [variant, setVariant] = React.useState<string>('');
+  /* التقييمات: تُجلب من الخادم، ويمكن للمتسوّق إضافة تقييمه في الحال */
+  const [summary, setSummary] = React.useState<{ average: number; count: number }>({ average: 0, count: 0 });
+  const [myStars, setMyStars] = React.useState(0);
+  const [sent, setSent] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    api
+      .getProductReviews(product.id)
+      .then((res) => { if (!cancelled) setSummary(res.summary || { average: 0, count: 0 }); })
+      .catch(() => { /* بلا تقييمات حتى الآن */ });
+    return () => { cancelled = true; };
+  }, [product.id]);
+
+  const submitRating = async (stars: number) => {
+    setMyStars(stars);
+    try {
+      await api.addProductReview(product.id, { rating: stars, customerName: 'متسوّق' });
+      const res = await api.getProductReviews(product.id);
+      setSummary(res.summary || summary);
+      setSent(true);
+    } catch { /* لا نمنع المتسوّق من المتابعة */ }
+  };
   const [added, setAdded] = React.useState(false);
   const active = gallery[index];
 
@@ -109,9 +135,8 @@ export const ProductQuickView: React.FC<Props> = ({ product, onClose, onAdd, onA
               {product.unit && <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-600">{product.unit}</span>}
             </div>
             <h3 className="mt-1 text-base font-black leading-snug text-slate-900">{product.name}</h3>
-            <p className="mt-1 font-mono text-lg font-black tabular-nums text-emerald-700">
-              {Number(product.sellingPriceSdg).toLocaleString()} ج.س
-            </p>
+            <PriceWithDiscount price={product.sellingPriceSdg} compareAt={product.compareAtPriceSdg} size="lg" className="mt-1" />
+            <StarRating rating={summary} size="sm" className="mt-1" />
           </div>
 
           {product.packaging && (
@@ -156,6 +181,25 @@ export const ProductQuickView: React.FC<Props> = ({ product, onClose, onAdd, onA
               {product.expiryDate ? `الانتهاء: ${product.expiryDate}` : ''}
             </p>
           ) : null}
+
+          <div className="rounded-xl border border-slate-200 p-2">
+            <p className="mb-1 text-[11.5px] font-bold text-slate-700">
+              {sent ? 'شكراً! تم تسجيل تقييمك.' : 'قيّم هذا الصنف:'}
+            </p>
+            <div className="flex gap-1">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => void submitRating(s)}
+                  aria-label={`${s} من 5`}
+                  className={`text-lg leading-none ${s <= myStars ? 'text-amber-400' : 'text-slate-300'}`}
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="flex items-center gap-2 pt-1">
             <button

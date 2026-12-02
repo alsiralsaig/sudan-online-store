@@ -1148,6 +1148,22 @@ class ApiClient {
     return this.request(`/market/catalog${qs ? `?${qs}` : ''}`);
   }
 
+  /** تقييمات صنف — عامة (تُقرأ بلا تسجيل دخول). */
+  public async getProductReviews(id: string): Promise<{ reviews: any[]; summary: { average: number; count: number } }> {
+    return this.request(`/products/${encodeURIComponent(id)}/reviews`);
+  }
+
+  /** إضافة تقييم لصنف — تُخزَّن على الخادم ليظهر لكل المتسوّقين. */
+  public async addProductReview(
+    id: string,
+    payload: { rating: number; comment?: string; customerName?: string }
+  ): Promise<{ success: boolean; review: any }> {
+    return this.request(`/products/${encodeURIComponent(id)}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   /** المزادات العامة + مزاداتي. */
   public async getMarketAuctions(ownerToken?: string): Promise<{ auctions: any[]; mine: any[] }> {
     return this.request('/market/auctions', {

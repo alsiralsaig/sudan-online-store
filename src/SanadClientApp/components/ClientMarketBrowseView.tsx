@@ -150,6 +150,15 @@ export const ClientMarketBrowseView: React.FC<Props> = ({
     return rows;
   }, [listings, mode, category, query]);
 
+  /* أول صورة إعلان لكل قسم — تُستخدم كصورة دائرية لشريحة الفئة */
+  const categoryCover = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const r of listings) {
+      if (r.category && r.imageUrl && !map[r.category]) map[r.category] = r.imageUrl;
+    }
+    return map;
+  }, [listings]);
+
   const countsByCategory = useMemo(() => {
     const map: Record<string, number> = {};
     for (const r of listings) map[r.category] = (map[r.category] || 0) + 1;
@@ -211,6 +220,57 @@ export const ClientMarketBrowseView: React.FC<Props> = ({
               + أضف إعلان
             </button>
           )}
+        </div>
+
+        {/*
+          * شرائح الفئات بصور دائرية (نمط شي إن): دائرة الصورة فوق اسم القسم،
+          * والاختيار يلوّن الاسم والإطار. الصورة = أول صورة إعلان في القسم،
+          * وإن لم توجد نبقى على اسم القسم وحده بلا فراغ.
+          */}
+        <div className="max-w-md md:max-w-4xl mx-auto px-2.5 pb-2">
+          <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <button
+              type="button"
+              onClick={() => setCategory('all')}
+              className="flex w-16 shrink-0 flex-col items-center gap-1"
+            >
+              <span
+                className={`flex h-14 w-14 items-center justify-center rounded-full border-2 ${
+                  category === 'all' ? 'border-emerald-700 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-500'
+                }`}
+              >
+                <Store className="h-6 w-6" />
+              </span>
+              <span className={`text-[10px] font-bold ${category === 'all' ? 'text-emerald-800' : 'text-slate-600'}`}>الكل</span>
+            </button>
+            {CATEGORIES.map((c) => {
+              const cover = categoryCover[c.id];
+              const active = category === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setCategory(c.id)}
+                  className="flex w-16 shrink-0 flex-col items-center gap-1"
+                >
+                  <span
+                    className={`h-14 w-14 overflow-hidden rounded-full border-2 ${
+                      active ? 'border-emerald-700' : 'border-slate-200'
+                    } ${cover ? 'bg-slate-100' : 'flex items-center justify-center bg-white text-slate-500'}`}
+                  >
+                    {cover ? (
+                      <img src={cover} alt={c.name} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                    ) : (
+                      <c.icon className="h-6 w-6" />
+                    )}
+                  </span>
+                  <span className={`line-clamp-1 text-center text-[10px] font-bold ${active ? 'text-emerald-800' : 'text-slate-600'}`}>
+                    {c.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* بحث داخل القسم */}
@@ -392,8 +452,69 @@ export const ClientMarketBrowseView: React.FC<Props> = ({
           </div>
         )}
 
+        {/*
+          * الدليل التجاري: اختيار قسم (من الشريط العلوي أو من البلاطة) يعرض
+          * إعلاناته فعلياً — كان الضغط يغيّر لون البلاطة فقط ولا يعرض شيئاً.
+          */}
+        {!loading && !error && mode === 'directory' && category !== 'all' && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11.5px] font-black text-slate-800">
+                {CATEGORY_NAME(category)} · {visible.length} إعلاناً
+              </p>
+              <button
+                type="button"
+                onClick={() => setCategory('all')}
+                className="rounded-lg border border-slate-300 px-2 py-1 text-[10.5px] font-bold text-slate-700"
+              >
+                كل الأقسام
+              </button>
+            </div>
+            {visible.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 text-center space-y-1.5">
+                <Store className="mx-auto h-7 w-7 text-slate-300" />
+                <p className="text-[12px] font-bold text-slate-700">لا توجد إعلانات في «{CATEGORY_NAME(category)}» بعد.</p>
+                <p className="text-[10.5px] text-slate-500">كن أول من ينشر إعلاناً في هذا القسم.</p>
+                <button
+                  type="button"
+                  onClick={onCreateAd}
+                  className="mt-1 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-black text-white"
+                >
+                  + أضف إعلان
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                {visible.map((it) => (
+                  <button
+                    key={it.id}
+                    type="button"
+                    onClick={onCreateAd}
+                    className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-right active:scale-[0.98]"
+                  >
+                    <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100">
+                      {it.imageUrl ? (
+                        <img src={it.imageUrl} alt={it.title} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-slate-300"><Store className="h-6 w-6" /></div>
+                      )}
+                    </div>
+                    <div className="space-y-0.5 p-2">
+                      <p className="line-clamp-2 text-[11.5px] font-bold leading-snug text-slate-900">{it.title}</p>
+                      <p className="font-mono text-[11.5px] font-black text-emerald-700">
+                        {Number(it.priceSdg || 0).toLocaleString()} ج.س
+                      </p>
+                      <p className="truncate text-[10px] text-slate-500">{it.city || ''}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* الدليل التجاري: بلاطات الأقسام مع العدد */}
-        {!loading && !error && mode === 'directory' && (
+        {!loading && !error && mode === 'directory' && category === 'all' && (
           <div className="grid grid-cols-2 gap-2.5">
             {CATEGORIES.map((c) => {
               const Icon = c.icon;

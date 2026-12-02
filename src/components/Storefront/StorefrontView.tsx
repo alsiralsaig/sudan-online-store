@@ -21,6 +21,7 @@ import type { StorefrontOrder, Tenant, Branch, Product } from '../../types/index
 import { api } from '../../lib/api.ts';
 import { ProductImage } from '../Common/ProductImage.tsx';
 import { ProductQuickView } from './ProductQuickView.tsx';
+import { PriceWithDiscount } from '../Common/PriceWithDiscount.tsx';
 
 interface StorefrontViewProps {
   tenant: Tenant | null;
@@ -269,10 +270,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     {p.packaging ? (
                       <span className="mb-1 block truncate text-[10px] font-semibold text-amber-700">{p.packaging}</span>
                     ) : null}
-                    <div className="flex items-center justify-between mt-2">
-                      <span className="text-xs font-bold text-emerald-700 font-mono tabular-nums">
-                        {p.sellingPriceSdg.toLocaleString()} ج.س
-                      </span>
+                    <div className="flex items-center justify-between gap-1 mt-2">
+                      <PriceWithDiscount price={p.sellingPriceSdg} compareAt={p.compareAtPriceSdg} />
                       <button
                         onClick={() => addToCustomerCart(p)}
                         className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded text-[11px] font-semibold flex items-center gap-1 transition-colors"

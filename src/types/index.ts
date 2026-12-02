@@ -151,6 +151,12 @@ export interface Product {
   packaging?: string;
   /** المقاسات/الخيارات (اختياري، للأحذية والملابس أساساً): «40,41,42» أو «أحمر،أزرق» */
   variants?: string[];
+  /**
+   * السعر قبل الخصم (ج.س) — إن كان أكبر من سعر البيع يُحسب الخصم تلقائياً
+   * ويظهر مشطوباً بجانب السعر مع نسبة مئوية. لا يُستخدم في المحاسبة:
+   * الفاتورة والتحصيل يعتمدان sellingPriceSdg فقط.
+   */
+  compareAtPriceSdg?: number;
   /** تاريخ الانتهاء/الصلاحية — يُنسخ من صنف المصدر عند الربط */
   expiryDate?: string;
   /** تاريخ الإنتاج — يُدخل عند إضافة الصنف ويُعرض مع تاريخ الانتهاء */
@@ -678,6 +684,18 @@ export interface AlbandarShowroom {
   bio: string;
   bankakAccount?: string;
   tenantSlug?: string;
+}
+
+/** تقييم منتج — يُخزَّن على الخادم ليظهر لكل المتسوّقين لا في متصفح واحد */
+export interface ProductReviewRecord {
+  id: string;
+  tenantId: string;
+  productId: string;
+  customerName: string;
+  rating: number; // 1..5
+  comment?: string;
+  createdAt: string;
+  isVerifiedPurchase: boolean;
 }
 
 // ==========================================

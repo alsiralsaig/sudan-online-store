@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Search, Package, Megaphone, MapPin, Store, Play, RefreshCw, X,
+  Search, Package, Megaphone, MapPin, Store, Play, RefreshCw, X, Star,
 } from 'lucide-react';
 import { api } from '../../lib/api.ts';
+import { discountPercent } from '../../components/Common/PriceWithDiscount.tsx';
 
 /**
  * «تصفح المنتجات» — كل ما هو معروض في المنصة من شاشة واحدة.
@@ -32,6 +33,9 @@ interface CatalogItem {
   isVip?: boolean;
   isPreOrder?: boolean;
   inStock?: boolean;
+  compareAtPriceSdg?: number;
+  packaging?: string;
+  reviewSummary?: { average: number; count: number };
 }
 
 interface Props {
@@ -285,9 +289,33 @@ export const ClientMarketCatalog: React.FC<Props> = ({ onOpenStore, onOpenAd, in
               </div>
               <div className="p-2 space-y-1">
                 <p className="text-[12px] font-black text-slate-900 leading-tight line-clamp-2">{it.title}</p>
-                <p className="text-[13px] font-black text-sky-700 font-mono">
-                  {Number(it.priceSdg || 0).toLocaleString('en-US')} ج.س
-                </p>
+                <div className="flex flex-wrap items-baseline gap-1">
+                  <p className="text-[13px] font-black text-sky-700 font-mono">
+                    {Number(it.priceSdg || 0).toLocaleString('en-US')} ج.س
+                  </p>
+                  {(() => {
+                    const pct = discountPercent(Number(it.priceSdg || 0), it.compareAtPriceSdg);
+                    if (pct <= 0) return null;
+                    return (
+                      <>
+                        <span className="font-mono text-[10px] text-slate-400 line-through">
+                          {Number(it.compareAtPriceSdg).toLocaleString('en-US')}
+                        </span>
+                        <span className="rounded bg-rose-600 px-1 py-0.5 text-[9.5px] font-black text-white">-{pct}%</span>
+                      </>
+                    );
+                  })()}
+                </div>
+                {/* نجوم التقييم — تظهر فقط لمن لديه تقييمات فعلية */}
+                {it.reviewSummary && it.reviewSummary.count > 0 ? (
+                  <div className="flex items-center gap-0.5">
+                    <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                    <span className="font-mono text-[10.5px] font-bold text-slate-800">
+                      {Number(it.reviewSummary.average || 0).toFixed(1)}
+                    </span>
+                    <span className="font-mono text-[9.5px] text-slate-400">({it.reviewSummary.count} تقييم)</span>
+                  </div>
+                ) : null}
                 <p className="text-[10px] text-slate-600 flex items-center gap-0.5 truncate">
                   <Store className="w-2.5 h-2.5 shrink-0" />
                   {it.storeName}

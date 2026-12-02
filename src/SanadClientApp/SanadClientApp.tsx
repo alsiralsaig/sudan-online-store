@@ -690,12 +690,20 @@ export const SanadClientApp: React.FC<SanadClientAppProps> = ({
                 onProductViewed={(id) => setViewedProductIds((prev) => Array.from(new Set([...prev, id])))}
                 reviews={reviews}
                 onAddReview={(newRev) => {
+                  /* الحفظ على الخادم أولاً ليراها كل المتسوّقين، ثم تحديث الشاشة فوراً */
                   const fullReview: ProductReview = {
                     id: `rev_${Date.now()}`,
                     ...newRev,
                     createdAt: new Date().toISOString(),
                   };
                   setReviews((prev) => [fullReview, ...prev]);
+                  void api
+                    .addProductReview(newRev.productId, {
+                      rating: newRev.rating,
+                      comment: newRev.comment,
+                      customerName: newRev.customerName,
+                    })
+                    .catch(() => { /* الشبكة لا تمنع إضافة التقييم محلياً */ });
                 }}
               />
             </div>

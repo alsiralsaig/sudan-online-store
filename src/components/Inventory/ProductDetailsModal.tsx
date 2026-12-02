@@ -48,6 +48,7 @@ export const ProductDetailsModal: React.FC<Props> = ({ product, branch, stock, s
   const [packaging, setPackaging] = useState(product.packaging || '');
   const [imageUrls, setImageUrls] = useState<string[]>(product.imageUrls || []);
   const [variants, setVariants] = useState((product.variants || []).join('، '));
+  const [compareAt, setCompareAt] = useState(String(product.compareAtPriceSdg ?? ''));
   const [minOrderQty, setMinOrderQty] = useState(String((product as any).minOrderQty ?? ''));
   const [scannerOpen, setScannerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -90,6 +91,7 @@ export const ProductDetailsModal: React.FC<Props> = ({ product, branch, stock, s
       packaging: packaging.trim(),
       imageUrls,
       variants: variants.split(/[,،]/).map((v) => v.trim()).filter(Boolean),
+      compareAtPriceSdg: Number(compareAt) > Number(price) ? Number(compareAt) : null,
       productionDate, expiryDate,
       minOrderQty: Number(minOrderQty) > 0 ? Number(minOrderQty) : null,
     };
@@ -173,6 +175,8 @@ export const ProductDetailsModal: React.FC<Props> = ({ product, branch, stock, s
                   <textarea id="edit-product-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={1200} className={inputClass} /></div>
                 <div><label className={labelClass} htmlFor="edit-product-packaging">العبوة/التعبئة</label>
                   <input id="edit-product-packaging" value={packaging} onChange={(e) => setPackaging(e.target.value)} maxLength={120} placeholder="كرتونة 24 حبة · كيس 5 كجم" className={inputClass} /></div>
+                <div><label className={labelClass} htmlFor="edit-product-compare">السعر قبل الخصم (عرض فقط)</label>
+                  <input id="edit-product-compare" value={compareAt} onChange={(e) => setCompareAt(e.target.value)} inputMode="numeric" placeholder="فارغ = بلا خصم" className={inputClass} /></div>
                 <div><label className={labelClass} htmlFor="edit-product-variants">المقاسات/الخيارات (اختياري)</label>
                   <input id="edit-product-variants" value={variants} onChange={(e) => setVariants(e.target.value)} placeholder="40، 41، 42" className={inputClass} /></div>
               </div>

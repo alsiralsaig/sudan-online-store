@@ -558,6 +558,61 @@ apiRouter.get('/auth/merchant/me', merchantAuthMiddleware, (req, res) => {
  * هنا نسخة عامة للقراءة فقط: لا هواتف ولا عناوين ولا أكواد، فقط ما تحتاجه
  * بطاقة المتجر في السوق (اسم، شعار، مدينة، نوع النشاط).
  */
+/*
+ * تقييمات المنتجات — عامة للقراءة، ومفتوحة للإضافة بلا تسجيل دخول.
+ * ------------------------------------------------------------------
+ * كانت التقييمات تعيش في localStorage بمتصفح واحد فقط، فلا يراها أحد غير
+ * صاحب الجهاز. الآن تُخزَّن على الخادم، ويأتي معها `reviewSummary`
+ * (المتوسط + العدد) مع كل منتج في الكتالوج العام وفي صفحة المتجر، فتظهر
+ * النجوم في كل الشاشات من مصدر واحد.
+ */
+const reviewSummaryOf = (tenantId: string) => {
+  const map = new Map<string, { total: number; count: number }>();
+  for (const r of db.getSchema().productReviews || []) {
+    if (r.tenantId !== tenantId) continue;
+    const cur = map.get(r.productId) || { total: 0, count: 0 };
+    cur.total += Number(r.rating) || 0;
+    cur.count += 1;
+    map.set(r.productId, cur);
+  }
+  const out = new Map<string, { average: number; count: number }>();
+  for (const [pid, v] of map) out.set(pid, { average: Math.round((v.total / v.count) * 10) / 10, count: v.count });
+  return out;
+};
+
+apiRouter.get('/products/:id/reviews', (req, res) => {
+  const rows = (db.getSchema().productReviews || [])
+    .filter((r) => r.productId === req.params.id)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, 100);
+  const average = rows.length ? rows.reduce((s, r) => s + r.rating, 0) / rows.length : 0;
+  res.json({ reviews: rows, summary: { average: Math.round(average * 10) / 10, count: rows.length } });
+});
+
+apiRouter.post('/products/:id/reviews', (req, res) => {
+  const { rating, comment, customerName } = req.body || {};
+  const stars = Number(rating);
+  if (!Number.isFinite(stars) || stars < 1 || stars > 5) {
+    return res.status(400).json({ error: 'اختر تقييماً من 1 إلى 5 نجوم.' });
+  }
+  const product = db.getSchema().products.find((p) => p.id === req.params.id);
+  if (!product) return res.status(404).json({ error: 'الصنف غير موجود.' });
+  if (!db.getSchema().productReviews) db.getSchema().productReviews = [];
+  const row = {
+    id: newId('rev'),
+    tenantId: product.tenantId,
+    productId: product.id,
+    customerName: String(customerName || '').trim().slice(0, 60) || 'متسوّق',
+    rating: Math.round(stars),
+    comment: String(comment || '').trim().slice(0, 500) || undefined,
+    createdAt: new Date().toISOString(),
+    isVerifiedPurchase: false,
+  };
+  db.getSchema().productReviews.push(row);
+  db.commit();
+  res.json({ success: true, review: row });
+});
+
 apiRouter.get('/market/stores', (req, res) => {
   const schema = db.getSchema();
   /*
@@ -724,6 +779,8 @@ apiRouter.get('/market/catalog', (req, res) => {
     (t) => t.status !== 'suspended' && ((t as any).accountSegment || 'retailer') === 'retailer',
   );
   const tenantById = new Map(activeTenants.map((t) => [t.id, t]));
+  /* ملخص تقييمات لكل متجر — يُحسب مرة واحدة لكل طلب */
+  const summaryByTenant = new Map(activeTenants.map((t) => [t.id, reviewSummaryOf(t.id)]));
 
   const category = String(req.query.category || '').trim();
   const search = String(req.query.search || '').trim().toLowerCase();
@@ -750,6 +807,11 @@ apiRouter.get('/market/catalog', (req, res) => {
         storeName: t.tradeName || t.name,
         storeSlug: t.slug,
         city: t.city,
+        /* سعر ما قبل الخصم + ملخص التقييم — للعرض في بطاقة المنتج */
+        compareAtPriceSdg: (p as any).compareAtPriceSdg,
+        description: p.description,
+        packaging: (p as any).packaging,
+        reviewSummary: summaryByTenant.get(p.tenantId)?.get(p.id) || { average: 0, count: 0 },
         isPreOrder: p.isPreOrderAllowed ?? p.allowPreOrder ?? false,
         inStock:
           (p.currentStock ?? 0) > 0 ||
@@ -2015,6 +2077,9 @@ apiRouter.post('/products', merchantAuthMiddleware, (req, res) => {
       ? (req.body.imageUrls as unknown[]).filter((u) => typeof u === 'string' && u.trim()).slice(0, 3).map((u) => String(u).slice(0, 2048))
       : undefined,
     packaging: req.body?.packaging ? String(req.body.packaging).slice(0, 120) : undefined,
+    /* سعر ما قبل الخصم — للعرض فقط (شطب + نسبة)، لا يدخل في أي حساب */
+    compareAtPriceSdg:
+      Number(req.body?.compareAtPriceSdg) > Number(sellingPriceSdg) ? Number(req.body.compareAtPriceSdg) : undefined,
     variants: Array.isArray(req.body?.variants)
       ? (req.body.variants as unknown[]).filter((v) => typeof v === 'string' && v.trim()).slice(0, 30).map((v) => String(v).slice(0, 40))
       : undefined,
@@ -2114,6 +2179,11 @@ apiRouter.put('/products/:id', merchantAuthMiddleware, requireProductEditor, (re
     const list = Array.isArray(body.imageUrls) ? body.imageUrls : [];
     const clean = list.filter((u: unknown) => typeof u === 'string' && u.trim()).slice(0, 3).map((u: string) => u.slice(0, 2048));
     (product as any).imageUrls = clean.length ? clean : undefined;
+  }
+  if ('compareAtPriceSdg' in body) {
+    const cmp = Number(body.compareAtPriceSdg);
+    (product as any).compareAtPriceSdg =
+      Number.isFinite(cmp) && cmp > product.sellingPriceSdg ? Math.round(cmp) : undefined;
   }
   if ('packaging' in body) {
     const raw = String(body.packaging ?? '').trim();
@@ -3297,6 +3367,8 @@ apiRouter.get('/storefront/:slug', (req, res) => {
     });
   }
 
+  /* ملخص التقييمات مرة واحدة — يُرفق بكل صنف في صفحة المتجر العامة */
+  const reviewMap = reviewSummaryOf(tenant.id);
   const products = db
     .getSchema()
     .products.filter((p) => p.tenantId === tenant.id && p.isActive !== false)
@@ -3306,8 +3378,15 @@ apiRouter.get('/storefront/:slug', (req, res) => {
       category: p.category,
       unit: p.unit,
       sellingPriceSdg: p.sellingPriceSdg,
+      /* عرض فقط: السعر قبل الخصم + الوصف + العبوة + الصور + المقاسات */
+      compareAtPriceSdg: (p as any).compareAtPriceSdg,
+      description: p.description,
+      packaging: (p as any).packaging,
+      variants: (p as any).variants,
       imageUrl: p.imageUrl,
+      imageUrls: (p as any).imageUrls,
       videoUrl: (p as any).videoUrl,
+      reviewSummary: reviewMap.get(p.id) || { average: 0, count: 0 },
     }));
 
   const branches = db

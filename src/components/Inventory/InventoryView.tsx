@@ -170,6 +170,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [newDescription, setNewDescription] = useState('');
   const [newPackaging, setNewPackaging] = useState('');
   const [newVariants, setNewVariants] = useState('');
+  /* السعر قبل الخصم — عرض فقط، والخصم يُحسب تلقائياً */
+  const [newCompareAt, setNewCompareAt] = useState('');
   /* تواريخ التتبع: الإنتاج والانتهاء (اختيارية لكن ظاهرة في كل صنف) */
   const [newProductionDate, setNewProductionDate] = useState('');
   const [newExpiryDate, setNewExpiryDate] = useState('');
@@ -479,6 +481,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         description: newDescription.trim() || undefined,
         packaging: newPackaging.trim() || undefined,
         variants: newVariants.split(/[,،]/).map((v) => v.trim()).filter(Boolean),
+        compareAtPriceSdg: Number(newCompareAt) > Number(newSellingPrice) ? Number(newCompareAt) : undefined,
         videoUrl: newVideoUrl || undefined,
         productionDate: newProductionDate || undefined,
         expiryDate: newExpiryDate || undefined,
@@ -499,6 +502,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         setNewDescription('');
         setNewPackaging('');
         setNewVariants('');
+        setNewCompareAt('');
         setNewProductionDate('');
         setNewExpiryDate('');
         setNewMinOrderQty('');
@@ -1466,6 +1470,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         placeholder="كرتونة 24 حبة · كيس 5 كجم · علبة 12"
                         className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                       />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        السعر قبل الخصم (اختياري — يظهر مشطوباً مع نسبة الخصم):
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={newCompareAt}
+                        onChange={(e) => setNewCompareAt(e.target.value)}
+                        placeholder="اتركه فارغاً إن لم يكن هناك خصم"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                      <p className="text-[10px] text-slate-500 mt-0.5">عرض فقط — الفاتورة والتحصيل يبقيان على سعر البيع.</p>
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
