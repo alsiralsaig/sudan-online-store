@@ -116,247 +116,94 @@ export const SanadClientApp: React.FC<SanadClientAppProps> = ({
   const [appliedVoucher, setAppliedVoucher] = useState<LoyaltyVoucher | null>(null);
 
   // Market Ads State (Matching Screenshots)
+  /*
+   * إعلانات السوق — تبدأ فارغة وتُجلب من الخادم.
+   * ---------------------------------------------------------------------
+   * كان هنا **ستة إعلانات وهمية مكتوبة في الكود** (مكيفات، مكواة شعر…)
+   * بأرقام هواتف وأسعار وصور من ملفات قد لا توجد. المستخدم يفتح السوق
+   * فيرى إعلانات لا وجود لها، ويضغط «اتصال» على رقم ليس لأحد. وإذا لم
+   * يكن في القاعدة إعلان واحد، كان يظن أن السوق يعمل. القاعدة: لا بيانات
+   * تجريبية في واجهة يراها الجمهور — الفراغ يظهر فراغاً.
+   */
   const [marketAds, setMarketAds] = useState<ClientMarketAd[]>(() => {
     try {
       const saved = localStorage.getItem('sanad_market_ads');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: 'ad_1',
-        title: 'مكيفات آيس فخامه وجوده',
-        category: 'الإلكترونيات',
-        priceSdg: 1350000,
-        location: 'الخرطوم',
-        timeAgo: 'قبل 12 دقيقة',
-        imageUrl: '/assets/aistudio/Screenshot_________________9bd493de.jpg',
-        isVip: true,
-        tag: 'VIP',
-        phone: '0912345678',
-        whatsapp: '0912345678',
-        description: 'مكيفات ماء كرتين أصلية وموفرة للطاقة مع كفالة سنتين وتركيب فوري.',
-        publisherName: 'معرض الأجهزة المعتمد',
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'ad_2',
-        title: 'مكواة تجعيد الشعر الاحترافية',
-        category: 'قسم الخدمات',
-        priceSdg: 70000,
-        location: 'الخرطوم',
-        timeAgo: 'قبل 15 دقيقة',
-        imageUrl: '/assets/aistudio/Screenshot_________________9bd493de.jpg',
-        isVip: false,
-        tag: 'service',
-        phone: '0923456789',
-        whatsapp: '0923456789',
-        description: 'مكواة كيراتين 3D حرارة عالية لصالونات التجميل مع ضمان التشغيل.',
-        publisherName: 'متجر الجمال والعناية',
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'ad_3',
-        title: 'عرض خاص صهاريج مياه ومواد تموينية',
-        category: 'قسم الخدمات',
-        priceSdg: 0,
-        location: 'الخرطوم',
-        timeAgo: 'قبل 17 دقيقة',
-        imageUrl: '/assets/aistudio/Screenshot_________________9bd493de.jpg',
-        isVip: false,
-        tag: 'service',
-        phone: '0934567890',
-        whatsapp: '0934567890',
-        description: 'صهاريج مياه معالجة بولي إيثيلين سعات مختلفة مع التوصيل داخل الخرطوم.',
-        publisherName: 'مؤسسة النيل للخدمات',
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'ad_4',
-        title: 'هيونداي توسان 2022 بحالة الوكالة',
-        category: 'السيارات والمركبات',
-        priceSdg: 38000000,
-        location: 'بورتسودان',
-        timeAgo: 'قبل ساعة',
-        imageUrl: '/assets/images/albander_hyundai_car_1792184093653.jpg',
-        isVip: true,
-        tag: 'VIP',
-        phone: '0911223344',
-        whatsapp: '0911223344',
-        description: 'ترخيص ساري، ممشى قليل، فحص كامل خالية من الصدمات.',
-        publisherName: 'معرض الشرق للسيارات',
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'ad_5',
-        title: 'لابتوب آبل ماك بوك برو M2 شاشة ريتينا',
-        category: 'الإلكترونيات',
-        priceSdg: 2850000,
-        location: 'الخرطوم',
-        timeAgo: 'قبل ساعتين',
-        imageUrl: '/assets/images/albander_macbook_laptop_1792184108039.jpg',
-        isVip: false,
-        tag: 'electronics',
-        phone: '0955667788',
-        whatsapp: '0955667788',
-        description: 'ذاكرة 16GB، سعة 512GB SSD، بطارية ممتازة مع الشاحن الأصلي.',
-        publisherName: 'ديجيتال ستور الخرطوم',
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'ad_6',
-        title: 'شاحنة بيك آب تويوتا هايلوكس دبل كاب',
-        category: 'السيارات والمركبات',
-        priceSdg: 45000000,
-        location: 'القضارف',
-        timeAgo: 'قبل 3 ساعات',
-        imageUrl: '/assets/images/albander_pickup_truck_1792184123630.jpg',
-        isVip: false,
-        tag: 'truck',
-        phone: '0999887766',
-        whatsapp: '0999887766',
-        description: 'جاهزة للعمل الزراعي والتجاري، صيانة دورية ومحرك سليم 100%.',
-        publisherName: 'وكالة القضارف التجارية',
-        createdAt: new Date().toISOString(),
-      },
-    ];
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
   });
 
   // Customer Custom Purchase Requests (RFQ submitted via + button)
+  /*
+   * طلبات الشراء (RFQ) — تبدأ فارغة.
+   * كانت هنا طلبات وهمية بأسماء وأرقام هواتف أشخاص لا وجود لهم
+   * («طارق عبد المحمود» · «مؤسسة البركة»). تُحذف ولا تُستبدل بغيرها.
+   */
   const [purchaseRequests, setPurchaseRequests] = useState<ClientPurchaseRequest[]>(() => {
     try {
       const saved = localStorage.getItem('sanad_purchase_requests');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: 'rfq_1',
-        itemName: 'مولد كهرباء استرا كوري 5KVA سحب سلك',
-        category: 'أجهزة ومعدات',
-        quantity: 1,
-        budgetSdg: 1800000,
-        city: 'الخرطوم',
-        customerName: 'طارق عبد المحمود',
-        customerPhone: '0912345678',
-        urgency: 'urgent',
-        notes: 'مطلوب استلام فوري في حي الرياض، والدفع جاهز كاش أو بنكك.',
-        createdAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-        status: 'open',
-        quotesCount: 3,
-      },
-      {
-        id: 'rfq_2',
-        itemName: '50 شوال سكر كنانة عبوة 50 كيلو جملة',
-        category: 'سلع ومواد تموينية',
-        quantity: 50,
-        budgetSdg: 3400000,
-        city: 'بورتسودان',
-        customerName: 'مؤسسة البركة للمواد الغذائية',
-        customerPhone: '0922334455',
-        urgency: 'this_week',
-        notes: 'مطلوب فواتير رسمية وتسليم في ميناء بورتسودان أو مخازن سلالاب.',
-        createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-        status: 'open',
-        quotesCount: 2,
-      },
-    ];
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
   });
 
   // Wishlist State
+  /* المفضلة — فارغة افتراضياً (كانت تعرض منتجات وهمية للمستخدم الجديد) */
   const [wishlist, setWishlist] = useState<WishlistItem[]>(() => {
     try {
       const saved = localStorage.getItem('sanad_client_wishlist');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        productId: 'prod_sugar_50kg',
-        addedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-        originalPriceSdg: 68000,
-      },
-      {
-        productId: 'prod_tea_ghazaltain',
-        addedAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(),
-        originalPriceSdg: 26000,
-      },
-    ];
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
   });
 
   // Viewed products for recommendations
   const [viewedProductIds, setViewedProductIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('sanad_client_viewed');
-      return saved ? JSON.parse(saved) : ['prod_sugar_50kg', 'prod_cooking_oil_4l'];
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return ['prod_sugar_50kg', 'prod_cooking_oil_4l'];
+      return [];
     }
   });
 
   // Loyalty Program Account State
+  /*
+   * حساب الولاء — يبدأ أصفاراً بلا اسم ولا رصيد.
+   * كان يفتح بـ«محمد أحمد علي · 0912345678 · 1,450 نقطة» — أي أن كل زائر
+   * يرى نفسه شخصاً آخر له رصيد لم يكسبه، ويستطيع «استبداله» في خصم حقيقي.
+   */
   const [loyaltyAccount, setLoyaltyAccount] = useState<LoyaltyAccount>(() => {
+    const empty: LoyaltyAccount = {
+      customerName: '',
+      customerPhone: '',
+      currentPoints: 0,
+      lifetimePoints: 0,
+      tier: 'bronze',
+      activeVouchers: [],
+    } as LoyaltyAccount;
     try {
       const saved = localStorage.getItem('sanad_client_loyalty');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return {
-      customerName: 'محمد أحمد علي',
-      customerPhone: '0912345678',
-      currentPoints: 1450,
-      lifetimePoints: 3200,
-      tier: 'silver',
-      history: [
-        {
-          id: 'h_1',
-          type: 'earned',
-          points: 350,
-          description: 'نقاط مكتسبة من فاتورة طلب تمويني',
-          date: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-          referenceOrderNumber: 'ORD-2026-784',
-        },
-        {
-          id: 'h_2',
-          type: 'bonus',
-          points: 500,
-          description: 'مكافأة التسجيل والترحيب في سند',
-          date: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString(),
-        },
-      ],
-      activeVouchers: [
-        {
-          id: 'vch_init_1',
-          code: 'SANAD-LOYALTY-3K',
-          title: 'قسيمة خصم 3,000 جنيه',
-          description: 'خصم مباشر 3,000 SDG على أي طلب تتجاوز قيمته 20,000 SDG',
-          pointsCost: 300,
-          discountType: 'fixed_amount',
-          discountValue: 3000,
-          minOrderValueSdg: 20000,
-          isRedeemed: true,
-          redeemedAt: new Date().toISOString(),
-          expiresAt: new Date(Date.now() + 25 * 24 * 60 * 60 * 1000).toISOString(),
-        },
-      ],
-    };
+      return saved ? { ...empty, ...JSON.parse(saved) } : empty;
+    } catch {
+      return empty;
+    }
   });
 
   const [trackingOrderNumber, setTrackingOrderNumber] = useState<string>('');
 
   // Product Reviews State
+  /* تقييمات المنتجات — فارغة (كانت تعرض 5 نجوم باسم زبون وهمي) */
   const [reviews, setReviews] = useState<ProductReview[]>(() => {
     try {
       const saved = localStorage.getItem('sanad_product_reviews');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: 'rev_1',
-        productId: 'prod_sugar_50kg',
-        customerName: 'عثمان إبراهيم',
-        rating: 5,
-        comment: 'سكر كنانة الأبيض غني عن التعريف، نقي وممتاز والتوصيل سريع.',
-        createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-        isVerifiedPurchase: true,
-      },
-    ];
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
   });
 
   // Load Primary Data from platform API
@@ -397,6 +244,25 @@ export const SanadClientApp: React.FC<SanadClientAppProps> = ({
   useEffect(() => {
     localStorage.setItem('sanad_client_wishlist', JSON.stringify(wishlist));
   }, [wishlist]);
+
+  /*
+   * حفظ الولاء والتقييمات والمشاهدات.
+   * ---------------------------------------------------------------------
+   * كان يُحفظ ثلاثة فقط (السلة، المفضلة، طلبات الشراء). أما نقاط الولاء
+   * والتقييمات والمشاهدات فتُفقد بمجرد إغلاق التطبيق: الزبون يكسب ٥٠ نقطة
+   * ثم يفتح التطبيق بعد ساعة فيجد صفراً، ويرى تقييمه الذي كتبه قد اختفى.
+   */
+  useEffect(() => {
+    try { localStorage.setItem('sanad_client_loyalty', JSON.stringify(loyaltyAccount)); } catch { /* التخزين ممتلئ */ }
+  }, [loyaltyAccount]);
+
+  useEffect(() => {
+    try { localStorage.setItem('sanad_product_reviews', JSON.stringify(reviews)); } catch { /* التخزين ممتلئ */ }
+  }, [reviews]);
+
+  useEffect(() => {
+    try { localStorage.setItem('sanad_client_viewed', JSON.stringify(viewedProductIds)); } catch { /* التخزين ممتلئ */ }
+  }, [viewedProductIds]);
 
   // Market ads live on the server so the admin can moderate them.
   const [myAds, setMyAds] = useState<ClientMarketAd[]>([]);
