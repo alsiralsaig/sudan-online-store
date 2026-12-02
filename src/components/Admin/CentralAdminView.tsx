@@ -28,6 +28,7 @@ import type { AuditLog, Product } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
 import { ThermalReceiptSettingsView } from './ThermalReceiptSettingsView.tsx';
 import { PromotionsSettingsView } from './PromotionsSettingsView.tsx';
+import { TelegramSettingsView } from './TelegramSettingsView.tsx';
 import { MarketAdsAdminView } from './MarketAdsAdminView.tsx';
 import { MarketAuctionsAdminView } from './MarketAuctionsAdminView.tsx';
 import { TenantApplicationsAdminView } from './TenantApplicationsAdminView.tsx';
@@ -35,14 +36,14 @@ import { MarketBannersAdminView } from './MarketBannersAdminView.tsx';
 import { NotificationBell } from '../Common/NotificationBell.tsx';
 
 export const CentralAdminView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners'>('merchants');
+  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels'>('merchants');
   const [navOpen, setNavOpen] = useState(false);
 
 
   // Notification taps can open a specific admin tab via ?tab=
   useEffect(() => {
     const applyTab = (tab: string) => {
-      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners'];
+      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels'];
       if (allowed.includes(tab)) setActiveTab(tab as any);
     };
     const fromUrl = new URLSearchParams(window.location.search).get('tab');
@@ -203,6 +204,7 @@ export const CentralAdminView: React.FC = () => {
     { id: 'market_auctions', label: 'مراجعة المزادات', count: null },
     { id: 'tenant_requests', label: 'طلبات المتاجر', count: null },
     { id: 'banners', label: 'بانرات السوق', count: null },
+    { id: 'channels', label: 'قنوات التنبيه (تلجرام)', count: null },
   ];
 
   return (
@@ -645,6 +647,7 @@ export const CentralAdminView: React.FC = () => {
 
       {/* Tab 5: Promotional Offers Management */}
       {activeTab === 'promotions' && <PromotionsSettingsView products={products} />}
+      {activeTab === 'channels' && <TelegramSettingsView />}
       {activeTab === 'market_ads' && <MarketAdsAdminView />}
       {activeTab === 'market_auctions' && <MarketAuctionsAdminView />}
       {activeTab === 'tenant_requests' && <TenantApplicationsAdminView />}

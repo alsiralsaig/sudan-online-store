@@ -25,7 +25,6 @@ import { KitchenDisplayView } from './components/Kitchen/KitchenDisplayView.tsx'
 import { InventoryAuditModal } from './components/Inventory/InventoryAuditModal.tsx';
 import { SanadClientApp } from './SanadClientApp/SanadClientApp.tsx';
 import { InAppAlertBanner } from './components/Common/InAppAlertBanner.tsx';
-import { PushOptInCard } from './components/Common/PushOptInCard.tsx';
 import { SanadAIAssistant } from './components/Common/SanadAIAssistant.tsx';
 import { SanadAppModeBar, type PlatformAppMode } from './components/Common/SanadAppModeBar.tsx';
 import { MerchantCloudModal } from './components/Common/MerchantCloudModal.tsx';
@@ -626,7 +625,6 @@ export default function App() {
 
       {/* One-time nudge so phone notifications actually get enabled */}
       <div className="px-3 pt-3">
-        <PushOptInCard app="merchant" />
       </div>
 
       {/* Top Notification Toast */}

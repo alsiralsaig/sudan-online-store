@@ -83,7 +83,10 @@ var init_telegram = __esm({
   "src/server/telegram.ts"() {
     token = () => String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
     chatIds = () => String(process.env.TELEGRAM_CHAT_IDS || process.env.TELEGRAM_CHAT_ID || "").split(",").map((s) => s.trim()).filter(Boolean);
-    kindList = () => String(process.env.TELEGRAM_KINDS || "system").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+    kindList = () => (
+      /* الافتراضي «all»: كل تنبيه (بيع، مخزون، فاتورة، طلب…) يذهب لتلجرام */
+      String(process.env.TELEGRAM_KINDS || "all").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)
+    );
     telegramConfigured = () => !!token() && chatIds().length > 0;
     telegramChatCount = () => chatIds().length;
     telegramEnabledFor = (kind) => {
@@ -211,15 +214,17 @@ async function sendNtfy(title, body, opts = {}) {
     clearTimeout(timer);
   }
 }
-var DEFAULT_TOPIC, topic, server, kindList2, ntfyConfigured, ntfyEnabledFor, DEDUPE_TTL_MS, MAX_CACHE, recent, recentlySent, RATE_WINDOW_MS, RATE_MAX, windowStart, windowCount, rateLimited, CLAIM_TABLE, claimTableReady, ntfyStatus;
+var topic, server, kindList2, ntfyConfigured, ntfyEnabledFor, DEDUPE_TTL_MS, MAX_CACHE, recent, recentlySent, RATE_WINDOW_MS, RATE_MAX, windowStart, windowCount, rateLimited, CLAIM_TABLE, claimTableReady, ntfyStatus;
 var init_ntfy = __esm({
   "src/server/ntfy.ts"() {
     init_pg();
-    DEFAULT_TOPIC = "sanad-alerts-x7k2m9";
-    topic = () => String(process.env.NTFY_TOPIC || DEFAULT_TOPIC).trim();
+    topic = () => String(process.env.NTFY_TOPIC || "koff").trim();
     server = () => String(process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
-    kindList2 = () => String(process.env.NTFY_KINDS || "all").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-    ntfyConfigured = () => !!topic();
+    kindList2 = () => String(process.env.NTFY_KINDS || "none").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+    ntfyConfigured = () => {
+      const t = topic();
+      return !!t && t !== "koff" && t !== "off" && t !== "none";
+    };
     ntfyEnabledFor = (kind) => {
       if (!ntfyConfigured()) return false;
       const kinds = kindList2();
@@ -5832,7 +5837,9 @@ ${input.body}`).catch((err) => {
   }
   return notification;
 }
+var pushDisabled = () => String(process.env.PUSH_NOTIFICATIONS || "disabled").trim().toLowerCase() !== "enabled";
 async function sendPush(input, notification) {
+  if (pushDisabled()) return;
   if (!configured && !initPush()) return;
   if (notification.app === "merchant" && !notification.tenantId) return;
   const subscriptions = db.getPushSubscriptions({

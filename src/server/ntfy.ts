@@ -19,10 +19,16 @@ import { isDbEnabled, query } from './pg.ts';
 /** قناة سند — منفصلة عن قناة منصة الطالب السوداني حتى لا تختلط التنبيهات */
 const DEFAULT_TOPIC = 'sanad-alerts-x7k2m9';
 
-const topic = () => String(process.env.NTFY_TOPIC || DEFAULT_TOPIC).trim();
+const topic = () => String(process.env.NTFY_TOPIC || 'koff').trim();
 const server = () => String(process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '');
+/*
+ * مهم: ntfy افتراضياً **معطّل** (NTFY_TOPIC=koff).
+ * السبب: كان يعمل مع قناة عامة فيظهر على الجوال كإشعارات غريبة متكررة، وهي
+ * الشكوى نفسها التي دفعت المستخدم لإلغاء مولّد إشعارات المتصفح. القناة
+ * المعتمدة الآن هي تلجرام؛ ntfy يبقى متاحاً لمن يضبط اسم قناته بنفسه.
+ */
 const kindList = () =>
-  String(process.env.NTFY_KINDS || 'all')
+  String(process.env.NTFY_KINDS || 'none')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
@@ -32,7 +38,10 @@ export interface NtfyVerdict {
   skipped: string;
 }
 
-export const ntfyConfigured = (): boolean => !!topic();
+export const ntfyConfigured = (): boolean => {
+  const t = topic();
+  return !!t && t !== 'koff' && t !== 'off' && t !== 'none';
+};
 
 export const ntfyEnabledFor = (kind?: string): boolean => {
   if (!ntfyConfigured()) return false;

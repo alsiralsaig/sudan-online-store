@@ -128,7 +128,19 @@ export async function notify(input: NotifyInput): Promise<AppNotification> {
   return notification;
 }
 
+/**
+ * مفتاح إيقاف إشعارات المتصفح.
+ * ---------------------------------------------------------------------------
+ * طلب المستخدم: «الإشعارات ما مظبوطة، أريد إلغاء مولّد الإشعارات واستبداله
+ * بتلجرام». لذلك صار Push **معطّلاً افتراضياً**، ولا يُشغَّل إلا إذا وضع
+ * المالك PUSH_NOTIFICATIONS=enabled في بيئة الخادم صراحةً. الافتراضي هو
+ * تلجرام (مجاني وبلا فيزا)، مع بقاء الإشعارات داخل التطبيق (الجرس).
+ */
+const pushDisabled = (): boolean =>
+  String(process.env.PUSH_NOTIFICATIONS || 'disabled').trim().toLowerCase() !== 'enabled';
+
 async function sendPush(input: NotifyInput, notification: AppNotification): Promise<void> {
+  if (pushDisabled()) return;
   if (!configured && !initPush()) return;
   // Merchant push is always store-scoped. A merchant notification without a
   // tenant must not blast every registered merchant device.

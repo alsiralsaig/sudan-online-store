@@ -27,7 +27,8 @@ const chatIds = () =>
     .map((s) => s.trim())
     .filter(Boolean);
 const kindList = () =>
-  String(process.env.TELEGRAM_KINDS || 'system')
+  /* الافتراضي «all»: كل تنبيه (بيع، مخزون، فاتورة، طلب…) يذهب لتلجرام */
+  String(process.env.TELEGRAM_KINDS || 'all')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);

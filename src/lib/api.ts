@@ -1148,6 +1148,26 @@ class ApiClient {
     return this.request(`/market/catalog${qs ? `?${qs}` : ''}`);
   }
 
+  /** حالة قناة تلجرام (مقنّعة — بلا توكن ولا أرقام). */
+  public async getTelegramStatus(): Promise<{ configured: boolean; chats: number; kinds: string[] }> {
+    return this.request('/integrations/telegram/status');
+  }
+
+  /** يقرأ getUpdates ليعرف المالك الـ chat id الخاص به بعد /start. */
+  public async discoverTelegramChats(): Promise<{
+    ok: boolean;
+    hint: string;
+    chats: { id: string; name: string; username?: string }[];
+    configured: boolean;
+  }> {
+    return this.request('/admin/telegram/discover');
+  }
+
+  /** رسالة تجريبية حقيقية — تكشف سبب الرفض كما هو من تلجرام. */
+  public async testTelegram(): Promise<{ success: boolean; sent: number; skipped?: string; message?: string }> {
+    return this.request('/admin/telegram/test', { method: 'POST', body: JSON.stringify({}) });
+  }
+
   /** تقييمات صنف — عامة (تُقرأ بلا تسجيل دخول). */
   public async getProductReviews(id: string): Promise<{ reviews: any[]; summary: { average: number; count: number } }> {
     return this.request(`/products/${encodeURIComponent(id)}/reviews`);
