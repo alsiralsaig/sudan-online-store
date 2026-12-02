@@ -5785,7 +5785,30 @@ apiRouter.get('/albandar/listings', (req, res) => {
     );
   }
 
-  res.json({ listings });
+  /*
+   * إعلانات العرض (بذرة `alb_*`) تحتوي أرقام حسابات وهواتف **غير موجودة**:
+   * 1982736 · 2847591 · 3109482 · +249123456789. وهي معروضة للجمهور، وأي
+   * زائر يضغط «اتصال» أو ينسخ رقم الحساب يصل إلى لا أحد — أو إلى شخص آخر.
+   *
+   * الحل: نُبقي الإعلان نفسه (يُعرَض كمساحة إعلانية) ونمحو منه بيانات
+   * التواصل والحساب فقط. الإعلانات الحقيقية (لا تبدأ بـ`alb_`) لا تُمسّ.
+   */
+  const scrubbed = listings.map((item: any) => {
+    const isDemo = item?.isDemo === true || String(item?.id || '').startsWith('alb_');
+    if (!isDemo) return item;
+    return {
+      ...item,
+      isDemo: true,
+      sellerPhone: '',
+      sellerWhatsapp: '',
+      bankakAccount: '',
+      /* الواجهة تعرض «مساحة إعلانية — بلا بائع» بدل اسم مزعوم */
+      sellerName: item.sellerName,
+    };
+  });
+
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ listings: scrubbed });
 });
 
 // Post a new Al-Bandar listing (public or merchant)

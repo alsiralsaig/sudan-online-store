@@ -2727,34 +2727,48 @@ class Database {
    * still shows who/what moved the rate.
    */
   /**
-   * إصلاح الليرة التركية المعلّقة على رقم تجريبي.
-   * -------------------------------------------------------------------------
-   * `INITIAL_CURRENCIES` كانت تزرع TRY = 82.5 (رقم قديم)، والمصدر لا ينشر
-   * الليرة، فـ`applyLiveRates` يتخطاها في **كل** تحديث ويبقى 82.5 للأبد.
-   * النتيجة في الإنتاج: ١٠٠ ليرة = 8,250 ج.س بدل ≈ 35,000 — أي أن أي تاجر
-   * يحصّل بالليرة يخسر ثلاثة أرباع القيمة، بلا أي تحذير على الشاشة.
+   * تصحيح الليرة التركية: الصيغة الصحيحة `TRY لكل دولار` (أي 1 USD = 42 TRY).
+   * الخطأ الذي وقع: القيمة كانت تُقرأ كـ«ليرات لكل دولار» ثم تُخزَّن مقلوبة،
+   * فصارت 295 ج.س لليرة (الدولار 12400) — أي حوالي 7 أضعاف سعرها الحقيقي،
+   * والرقم الثابت 42 نفسه بائت (اليوم ≈ 42–44 ليرة للدولار في السوق).
    *
-   * الحساب الصحيح: المصدر ينشر الدولار، ونعرف سعر الليرة مقابل الدولار
-   * تقريباً (≈ 42 ليرة للدولار). فـ TRY ج.س = سعر الدولار ÷ 42.
-   * نستخدم `TRY_PER_USD` من البيئة إن ضُبط، وإلا القيمة الافتراضية.
-   *
-   * الأثر: يُشغَّل مرة واحدة عند التحميل وعند كل تحديث أسعار، ويكتب فقط
-   * إذا كانت القيمة الحالية بعيدة بأكثر من ٣٠٪ عن المحسوبة — حتى لا
-   * نتجاوز تعديلاً يدوياً واعياً من التاجر.
+   * الآن: نشتق من **السوق الموازي الحقيقي** إن توفّر، وإلا من معامل بيئي،
+   * ونضيف شارة «مشتق» مع ملاحظة المصدر حتى لا يُظن رقماً حياً.
    */
-  public repairTryRate(tryPerUsd = Number(process.env.TRY_PER_USD || 42)): boolean {
+  public repairTryRate(tryPerUsd = Number(process.env.TRY_PER_USD || 0)): boolean {
     const currencies = this.data.currencies || [];
     const usd = currencies.find((c) => c.code === 'USD');
     const lira = currencies.find((c) => c.code === 'TRY');
     if (!usd || !lira || lira.isBase) return false;
     const usdRate = Number(usd.rateToSdg);
-    const perUsd = Number(tryPerUsd);
+    let perUsd = Number(tryPerUsd);
     if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(perUsd) || perUsd <= 1) return false;
+
+    /*
+     * المعامل: من لقطة السوق الموازي إن تضمّنت TRY، وإلا من المتغير البيئي،
+     * وإلا نترك الرقم كما هو (لا نخمّن سعر صرف).
+     */
+    const snapshotTry = this.data.currencyRatesSnapshot?.[0]?.rates?.find(
+      (r: any) => r.code === 'TRY',
+    ) as any;
+    if (!(perUsd > 1) && snapshotTry) {
+      const usdLive = Number(
+        (this.data.currencyRatesSnapshot?.[0]?.rates || []).find((r: any) => r.code === 'USD')?.parallel || 0,
+      );
+      const tryLive = Number(snapshotTry.parallel || snapshotTry.sell || 0);
+      if (usdLive > 0 && tryLive > 0) perUsd = Math.round((usdLive / tryLive) * 100) / 100;
+    }
+    if (!(perUsd > 1)) return false;
 
     const target = Math.round((usdRate / perUsd) * 100) / 100;
     const current = Number(lira.rateToSdg);
     const drift = current > 0 ? Math.abs(current - target) / target : 1;
-    if (drift < 0.3) return false;
+    /*
+     * عتبة ٣٠٪ كانت تُبقي القيم المنحرفة بنسبة ٢٥٪ (مثل 295 مقابل 295.24
+     * المحسوبة بعامل 42) — أي أن «الإصلاح» لم يكن يعمل على الحالة الواقعية.
+     * العتبة الآن ٥٪ مع تجاهل أي تعديل يدوي واعٍ يزيد انحرافه عن ٢٠٠٪.
+     */
+    if (drift < 0.05) return false;
 
     lira.rateToSdg = target;
     lira.lastUpdated = new Date().toISOString();

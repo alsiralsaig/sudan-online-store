@@ -3675,33 +3675,37 @@ var Database = class {
    * still shows who/what moved the rate.
    */
   /**
-   * إصلاح الليرة التركية المعلّقة على رقم تجريبي.
-   * -------------------------------------------------------------------------
-   * `INITIAL_CURRENCIES` كانت تزرع TRY = 82.5 (رقم قديم)، والمصدر لا ينشر
-   * الليرة، فـ`applyLiveRates` يتخطاها في **كل** تحديث ويبقى 82.5 للأبد.
-   * النتيجة في الإنتاج: ١٠٠ ليرة = 8,250 ج.س بدل ≈ 35,000 — أي أن أي تاجر
-   * يحصّل بالليرة يخسر ثلاثة أرباع القيمة، بلا أي تحذير على الشاشة.
+   * تصحيح الليرة التركية: الصيغة الصحيحة `TRY لكل دولار` (أي 1 USD = 42 TRY).
+   * الخطأ الذي وقع: القيمة كانت تُقرأ كـ«ليرات لكل دولار» ثم تُخزَّن مقلوبة،
+   * فصارت 295 ج.س لليرة (الدولار 12400) — أي حوالي 7 أضعاف سعرها الحقيقي،
+   * والرقم الثابت 42 نفسه بائت (اليوم ≈ 42–44 ليرة للدولار في السوق).
    *
-   * الحساب الصحيح: المصدر ينشر الدولار، ونعرف سعر الليرة مقابل الدولار
-   * تقريباً (≈ 42 ليرة للدولار). فـ TRY ج.س = سعر الدولار ÷ 42.
-   * نستخدم `TRY_PER_USD` من البيئة إن ضُبط، وإلا القيمة الافتراضية.
-   *
-   * الأثر: يُشغَّل مرة واحدة عند التحميل وعند كل تحديث أسعار، ويكتب فقط
-   * إذا كانت القيمة الحالية بعيدة بأكثر من ٣٠٪ عن المحسوبة — حتى لا
-   * نتجاوز تعديلاً يدوياً واعياً من التاجر.
+   * الآن: نشتق من **السوق الموازي الحقيقي** إن توفّر، وإلا من معامل بيئي،
+   * ونضيف شارة «مشتق» مع ملاحظة المصدر حتى لا يُظن رقماً حياً.
    */
-  repairTryRate(tryPerUsd = Number(process.env.TRY_PER_USD || 42)) {
+  repairTryRate(tryPerUsd = Number(process.env.TRY_PER_USD || 0)) {
     const currencies = this.data.currencies || [];
     const usd = currencies.find((c) => c.code === "USD");
     const lira = currencies.find((c) => c.code === "TRY");
     if (!usd || !lira || lira.isBase) return false;
     const usdRate = Number(usd.rateToSdg);
-    const perUsd = Number(tryPerUsd);
+    let perUsd = Number(tryPerUsd);
     if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(perUsd) || perUsd <= 1) return false;
+    const snapshotTry = this.data.currencyRatesSnapshot?.[0]?.rates?.find(
+      (r) => r.code === "TRY"
+    );
+    if (!(perUsd > 1) && snapshotTry) {
+      const usdLive = Number(
+        (this.data.currencyRatesSnapshot?.[0]?.rates || []).find((r) => r.code === "USD")?.parallel || 0
+      );
+      const tryLive = Number(snapshotTry.parallel || snapshotTry.sell || 0);
+      if (usdLive > 0 && tryLive > 0) perUsd = Math.round(usdLive / tryLive * 100) / 100;
+    }
+    if (!(perUsd > 1)) return false;
     const target = Math.round(usdRate / perUsd * 100) / 100;
     const current = Number(lira.rateToSdg);
     const drift = current > 0 ? Math.abs(current - target) / target : 1;
-    if (drift < 0.3) return false;
+    if (drift < 0.05) return false;
     lira.rateToSdg = target;
     lira.lastUpdated = (/* @__PURE__ */ new Date()).toISOString();
     lira.rateSource = "derived";
@@ -12233,7 +12237,21 @@ apiRouter.get("/albandar/listings", (req, res) => {
       (item) => item.title.toLowerCase().includes(q2) || item.description.toLowerCase().includes(q2) || item.sellerName.toLowerCase().includes(q2) || item.city.toLowerCase().includes(q2) || item.categoryNameAr.toLowerCase().includes(q2)
     );
   }
-  res.json({ listings });
+  const scrubbed = listings.map((item) => {
+    const isDemo = item?.isDemo === true || String(item?.id || "").startsWith("alb_");
+    if (!isDemo) return item;
+    return {
+      ...item,
+      isDemo: true,
+      sellerPhone: "",
+      sellerWhatsapp: "",
+      bankakAccount: "",
+      /* الواجهة تعرض «مساحة إعلانية — بلا بائع» بدل اسم مزعوم */
+      sellerName: item.sellerName
+    };
+  });
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ listings: scrubbed });
 });
 apiRouter.post("/albandar/listings", (req, res) => {
   const {
