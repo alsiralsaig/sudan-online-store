@@ -44,6 +44,10 @@ interface MarketStore {
   phone?: string;
   address?: string;
   logo?: string;
+  /** صورة الغلاف (أول صورة من بضاعة المتجر) */
+  cover?: string;
+  /** حتى 4 صور من بضاعة المتجر — تُعرض كغلاف بدل الأيقونة */
+  coverImages?: string[];
   status?: string;
 }
 
@@ -279,11 +283,32 @@ export const ClientMarketBrowseView: React.FC<Props> = ({
                 const label = st.tradeName || st.name;
                 return (
                   <div key={st.id} className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="h-24 bg-emerald-50 overflow-hidden flex items-center justify-center">
-                      {st.logo ? (
-                        <img src={st.logo} alt={label} className="w-full h-full object-cover"  referrerPolicy="no-referrer" />
+                    {/*
+                      * غلاف المتجر = صور بضاعته نفسها (بدل أيقونة الدكان).
+                      * صورة واحدة تمتلئ، و2–4 صور تُعرض كشرائح جانب بعضها.
+                      */}
+                    <div className="h-24 bg-emerald-50 overflow-hidden flex">
+                      {st.coverImages && st.coverImages.length > 0 ? (
+                        <div className="flex w-full h-full">
+                          {st.coverImages.slice(0, 4).map((src, i) => (
+                            <img
+                              key={`${src}-${i}`}
+                              src={src}
+                              alt={`${label} — صورة ${i + 1}`}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="h-full flex-1 min-w-0 object-cover"
+                            />
+                          ))}
+                        </div>
+                      ) : st.logo || st.cover ? (
+                        <img src={(st.cover || st.logo) as string} alt={label} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                       ) : (
-                        <Store className="w-10 h-10 text-emerald-700" />
+                        /* آخر حل: حرفان من اسم المتجر بلون المتجر — أوضح من أيقونة عامة */
+                        <div className="w-full h-full flex items-center justify-center gap-1.5 text-emerald-800">
+                          <Store className="w-6 h-6" />
+                          <span className="text-[13px] font-black">{label.trim().slice(0, 2)}</span>
+                        </div>
                       )}
                     </div>
                     <div className="p-3 space-y-1.5">

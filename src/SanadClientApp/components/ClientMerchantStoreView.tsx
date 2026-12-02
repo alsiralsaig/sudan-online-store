@@ -81,8 +81,21 @@ export const ClientMerchantStoreView: React.FC<Props> = ({ slug, fallbackName, o
       <div className="max-w-md md:max-w-4xl mx-auto px-3 py-3 space-y-3">
         {store && (
           <div className="rounded-2xl bg-white border border-slate-200 p-3 flex items-start gap-2">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <Store className="w-5 h-5" />
+            {/*
+              * شعار المتجر إن وُجد، وإلا أول صورة من بضاعته — لا أيقونة عامة.
+              * عند فتح المتجر يرى الزبون شيئاً من بضاعته فوراً.
+              */}
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 overflow-hidden">
+              {store.logo || products[0]?.imageUrl ? (
+                <img
+                  src={(store.logo || products[0]?.imageUrl) as string}
+                  alt={name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Store className="w-5 h-5" />
+              )}
             </div>
             <div className="min-w-0">
               <p className="text-sm font-black text-slate-900">{name}</p>

@@ -560,18 +560,49 @@ apiRouter.get('/auth/merchant/me', merchantAuthMiddleware, (req, res) => {
  */
 apiRouter.get('/market/stores', (req, res) => {
   const schema = db.getSchema();
+  /*
+   * صور المتجر بدل أيقونة المتجر الرمادية:
+   * ------------------------------------------------------------------
+   * بطاقة المتجر في تطبيق الجمهور كانت تعرض أيقونة «دكان» إن لم يكن
+   * للمتجر شعار، فتظهر كل المتاجر متشابهة وفارغة. الآن نبني «صورة غلاف»
+   * من بضاعة المتجر نفسها (صور الأصناف النشطة) مع تجاهل الشعار كغلاف
+   * لأنه غالباً صورة صغيرة/نصية لا تُقرأ في مساحة عريضة:
+   *   coverImages → حتى 4 صور لعرض شبكة/بانر
+   *   cover       → أفضل صورة (أول صنف له صورة) للاستخدام المفرد
+   * ولو لم يكن للمتجر أي صورة بضاعة نرجع للشعار ثم لشعار المنصة.
+   */
+  const productsByTenant = new Map<string, Array<{ imageUrl?: string; imageUrls?: string[] }>>();
+  for (const p of schema.products) {
+    if (p.isActive === false) continue;
+    const list = productsByTenant.get(p.tenantId) || [];
+    list.push({ imageUrl: p.imageUrl, imageUrls: (p as any).imageUrls });
+    productsByTenant.set(p.tenantId, list);
+  }
   const tenants = schema.tenants
     .filter((t) => t.status !== 'suspended')
-    .map((t) => ({
-      id: t.id,
-      name: t.name,
-      tradeName: t.tradeName,
-      slug: t.slug,
-      status: t.status,
-      city: t.city,
-      logo: t.logo,
-      category: (t as any).category || '',
-    }));
+    .map((t) => {
+      const imgs: string[] = [];
+      for (const p of productsByTenant.get(t.id) || []) {
+        for (const u of [p.imageUrl, ...(p.imageUrls || [])]) {
+          if (typeof u === 'string' && u.trim() && !imgs.includes(u)) imgs.push(u);
+        }
+        if (imgs.length >= 4) break;
+      }
+      const coverImages = imgs.slice(0, 4);
+      return {
+        id: t.id,
+        name: t.name,
+        tradeName: t.tradeName,
+        slug: t.slug,
+        status: t.status,
+        city: t.city,
+        logo: t.logo,
+        cover: coverImages[0] || t.logo || undefined,
+        coverImages,
+        productImagesCount: imgs.length,
+        category: (t as any).category || '',
+      };
+    });
   res.setHeader('Cache-Control', 'public, max-age=60');
   res.json({ tenants });
 });

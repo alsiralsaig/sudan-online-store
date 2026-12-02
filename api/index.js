@@ -7656,16 +7656,36 @@ apiRouter.get("/auth/merchant/me", merchantAuthMiddleware, (req, res) => {
 });
 apiRouter.get("/market/stores", (req, res) => {
   const schema = db.getSchema();
-  const tenants = schema.tenants.filter((t) => t.status !== "suspended").map((t) => ({
-    id: t.id,
-    name: t.name,
-    tradeName: t.tradeName,
-    slug: t.slug,
-    status: t.status,
-    city: t.city,
-    logo: t.logo,
-    category: t.category || ""
-  }));
+  const productsByTenant = /* @__PURE__ */ new Map();
+  for (const p of schema.products) {
+    if (p.isActive === false) continue;
+    const list2 = productsByTenant.get(p.tenantId) || [];
+    list2.push({ imageUrl: p.imageUrl, imageUrls: p.imageUrls });
+    productsByTenant.set(p.tenantId, list2);
+  }
+  const tenants = schema.tenants.filter((t) => t.status !== "suspended").map((t) => {
+    const imgs = [];
+    for (const p of productsByTenant.get(t.id) || []) {
+      for (const u of [p.imageUrl, ...p.imageUrls || []]) {
+        if (typeof u === "string" && u.trim() && !imgs.includes(u)) imgs.push(u);
+      }
+      if (imgs.length >= 4) break;
+    }
+    const coverImages = imgs.slice(0, 4);
+    return {
+      id: t.id,
+      name: t.name,
+      tradeName: t.tradeName,
+      slug: t.slug,
+      status: t.status,
+      city: t.city,
+      logo: t.logo,
+      cover: coverImages[0] || t.logo || void 0,
+      coverImages,
+      productImagesCount: imgs.length,
+      category: t.category || ""
+    };
+  });
   res.setHeader("Cache-Control", "public, max-age=60");
   res.json({ tenants });
 });
