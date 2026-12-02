@@ -939,6 +939,12 @@ apiRouter.put('/tenants/current', merchantAuthMiddleware, (req, res) => {
   if (tradeName) tenant.tradeName = tradeName;
   if (city) tenant.city = city;
   if (address) tenant.address = address;
+  /* جهات اتصال المتجر (أرقامه/بريده/شبكاته) — تُدخل بنفس تنقية جهات المنصة */
+  if (req.body.contact !== undefined) {
+    const c = sanitizeContactPayload(req.body.contact);
+    (tenant as any).contact = { ...c, updatedAt: new Date().toISOString() };
+  }
+
   if (settings) {
     /* أرقام واتساب/البنك الخاصة بالمتجر تُنظَّف بنفس المنطق */
     const nextSettings = { ...settings };
@@ -4740,54 +4746,105 @@ apiRouter.post('/subscriptions/request-extension', merchantAuthMiddleware, (req,
  * الحل: تُقرأ من `platformSettings` ومن **إعدادات المتجر** إن كانت له
  * بياناته، وإلا فالقيمة المنشورة كافتراضي. تُعدَّل من لوحة الإدارة.
  */
-apiRouter.get('/platform/contact', (req, res) => {
-  const s: any = (db.getSchema() as any).platformSettings?.[0] || {};
-  const out = {
-    phones: Array.isArray(s.contactPhones) ? s.contactPhones : [],
-    emails: Array.isArray(s.contactEmails) ? s.contactEmails : [],
-    socials: Array.isArray(s.contactSocials) ? s.contactSocials : [],
-    updatedAt: s.contactUpdatedAt || null,
-  };
-  res.setHeader('Cache-Control', 'no-store');
-  res.json(out);
-});
-
-/** حفظ جهات الاتصال العامة — إدارة المنصة فقط. */
-apiRouter.put('/platform/contact', adminAuthMiddleware, (req, res) => {
-  const { phones, emails, socials } = req.body || {};
-  const cleanPhones = (Array.isArray(phones) ? phones : [])
-    .map((p: any) => ({
-      raw: String(p?.raw || '').replace(/[^0-9]/g, '').slice(0, 15),
-      display: String(p?.display || p?.raw || '').trim().slice(0, 30),
-      label: String(p?.label || '').trim().slice(0, 40),
-    }))
+/**
+ * تنقية جهات الاتصال القادمة من أي واجهة (منصة أو متجر).
+ * سبب الوجود: نسختان من نفس التحقق كانتا ستتباعدان — أرقام بلا +، بريد
+ * بلا @، روابط بلا https. هنا مصدر واحد.
+ */
+function sanitizeContactPayload(input: any) {
+  const phones = (Array.isArray(input?.phones) ? input.phones : [])
+    .map((p: any) => {
+      const digits = String(p?.raw || '').replace(/[^0-9]/g, '');
+      /* يقبل المحلي السوداني (09…/9…) ويخزّنه دولياً 249… */
+      const raw = normalizeSudanPhone(digits) ? `249${normalizeSudanPhone(digits)}` : digits;
+      return {
+        raw: raw.slice(0, 15),
+        display: String(p?.display || '').trim().slice(0, 30) || (raw ? `+${raw}` : ''),
+        label: String(p?.label || '').trim().slice(0, 40),
+      };
+    })
     .filter((p: any) => p.raw.length >= 9)
     .slice(0, 6);
-  const cleanEmails = (Array.isArray(emails) ? emails : [])
+  const emails = (Array.isArray(input?.emails) ? input.emails : [])
     .map((e: any) => ({
       address: String(e?.address || '').trim().slice(0, 120),
       label: String(e?.label || '').trim().slice(0, 40),
     }))
     .filter((e: any) => /.+@.+\..+/.test(e.address))
     .slice(0, 6);
-  const cleanSocials = (Array.isArray(socials) ? socials : [])
-    .map((s2: any) => ({
-      key: String(s2?.key || '').trim().slice(0, 20),
-      name: String(s2?.name || '').trim().slice(0, 40),
-      handle: String(s2?.handle || '').trim().slice(0, 60),
-      url: String(s2?.url || '').trim().slice(0, 300),
-      accent: String(s2?.accent || 'text-slate-600').slice(0, 40),
-      badge: String(s2?.badge || '').trim().slice(0, 40),
-    }))
-    .filter((x: any) => /^https?:\/\//.test(x.url))
+  const socials = (Array.isArray(input?.socials) ? input.socials : [])
+    .map((s2: any) => {
+      const name = String(s2?.name || '').trim().slice(0, 40);
+      const handle = String(s2?.handle || '').trim().slice(0, 60);
+      let url = String(s2?.url || '').trim().slice(0, 300);
+      /* لو أدخل المستخدم المعرّف فقط، نبني الرابط من اسم الشبكة */
+      if (!url && handle) {
+        const slug = handle.replace(/^@/, '');
+        const n = name.toLowerCase();
+        if (n.includes('تيك') || n.includes('tiktok')) url = `https://www.tiktok.com/@${slug}`;
+        else if (n.includes('انست') || n.includes('insta')) url = `https://www.instagram.com/${slug}`;
+        else if (n.includes('فيسبوك') || n.includes('face')) url = `https://www.facebook.com/${slug}`;
+        else if (n.includes('يوتيوب') || n.includes('youtu')) url = `https://www.youtube.com/@${slug}`;
+        else if (n.includes('تلجرام') || n.includes('teleg')) url = `https://t.me/${slug}`;
+      }
+      return {
+        key: String(s2?.key || name || 'social').trim().slice(0, 20),
+        name,
+        handle,
+        url,
+        accent: String(s2?.accent || 'text-slate-600').slice(0, 40),
+        badge: String(s2?.badge || '').trim().slice(0, 40),
+      };
+    })
+    .filter((x: any) => x.url || x.handle)
     .slice(0, 10);
+  return { phones, emails, socials };
+}
+
+apiRouter.get('/platform/contact', (req, res) => {
+  const s: any = (db.getSchema() as any).platformSettings?.[0] || {};
+  const platform = {
+    phones: Array.isArray(s.contactPhones) ? s.contactPhones : [],
+    emails: Array.isArray(s.contactEmails) ? s.contactEmails : [],
+    socials: Array.isArray(s.contactSocials) ? s.contactSocials : [],
+    updatedAt: s.contactUpdatedAt || null,
+  };
+
+  /*
+   * ?tenantId=… ⇒ جهات اتصال ذلك المتجر إن ضبطها.
+   * لماذا الدمج هنا لا في الواجهة: كل الشاشات (تذييل التاجر، صفحة المتجر،
+   * تطبيق الجمهور) تستدعي نفس المسار، فالدمج في مكان واحد يضمن ألا يظهر
+   * رقم مالك المنصة داخل متجر ضبط أرقامه بنفسه.
+   */
+  const tenantId = String(req.query.tenantId || '').trim();
+  const tenant: any = tenantId ? db.getTenant(tenantId) : null;
+  const store = tenant?.contact || {};
+  const hasStore = (arr: any) => Array.isArray(arr) && arr.length > 0;
+
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    phones: hasStore(store.phones) ? store.phones : platform.phones,
+    emails: hasStore(store.emails) ? store.emails : platform.emails,
+    socials: hasStore(store.socials) ? store.socials : platform.socials,
+    updatedAt: hasStore(store.phones) ? store.updatedAt || null : platform.updatedAt,
+    /** هل هذه بيانات المتجر أم بيانات المنصة؟ (للعرض والتشخيص) */
+    source: hasStore(store.phones) ? 'store' : 'platform',
+    tenantId: tenant?.id || null,
+    /** بيانات المنصة دائماً — تحتاجها لوحة الإدارة */
+    platform,
+  });
+});
+
+/** حفظ جهات الاتصال العامة — إدارة المنصة فقط. */
+apiRouter.put('/platform/contact', adminAuthMiddleware, (req, res) => {
+  const { phones, emails, socials } = sanitizeContactPayload(req.body || {});
 
   const schema: any = db.getSchema();
   if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
   const row = schema.platformSettings[0] || { id: 'platform' };
-  row.contactPhones = cleanPhones;
-  row.contactEmails = cleanEmails;
-  row.contactSocials = cleanSocials;
+  row.contactPhones = phones;
+  row.contactEmails = emails;
+  row.contactSocials = socials;
   row.contactUpdatedAt = new Date().toISOString();
   schema.platformSettings[0] = row;
   db.commit();
@@ -4798,9 +4855,9 @@ apiRouter.put('/platform/contact', adminAuthMiddleware, (req, res) => {
     action: 'UPDATE_PLATFORM_CONTACT',
     entity: 'PlatformSettings',
     entityId: 'platform',
-    details: `تحديث جهات الاتصال العامة (${cleanPhones.length} هاتفاً، ${cleanEmails.length} بريداً)`,
+    details: `تحديث جهات الاتصال العامة (${phones.length} هاتفاً، ${emails.length} بريداً، ${socials.length} حساباً)`,
   });
-  res.json({ success: true, phones: cleanPhones, emails: cleanEmails, socials: cleanSocials });
+  res.json({ success: true, phones, emails, socials });
 });
 
 apiRouter.get('/subscriptions/payment-details', (_req, res) => {

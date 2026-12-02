@@ -8264,6 +8264,10 @@ apiRouter.put("/tenants/current", merchantAuthMiddleware, (req, res) => {
   if (tradeName) tenant.tradeName = tradeName;
   if (city) tenant.city = city;
   if (address) tenant.address = address;
+  if (req.body.contact !== void 0) {
+    const c = sanitizeContactPayload(req.body.contact);
+    tenant.contact = { ...c, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+  }
   if (settings) {
     const nextSettings = { ...settings };
     if (nextSettings.bankakPhone !== void 0 && nextSettings.bankakPhone !== "") {
@@ -11415,42 +11419,77 @@ apiRouter.post("/subscriptions/request-extension", merchantAuthMiddleware, (req,
     message: sub.deferredAmountSdg > 0 ? `\u062A\u0645\u062F\u064A\u062F ${days} \u064A\u0648\u0645\u0627\u064B \u0628\u0642\u064A\u0645\u0629 ${amount.toLocaleString("en-US")} \u062C.\u0633\u060C \u0648\u064A\u064F\u0636\u0627\u0641 \u0625\u0644\u064A\u0647 ${sub.deferredAmountSdg.toLocaleString("en-US")} \u062C.\u0633 \u0645\u0624\u062C\u0644\u0629 \u2014 \u0648\u0627\u0644\u062E\u062F\u0645\u0629 \u0644\u0645 \u062A\u062A\u0648\u0642\u0641.` : `\u062A\u0645\u062F\u064A\u062F ${days} \u064A\u0648\u0645\u0627\u064B \u0628\u0642\u064A\u0645\u0629 ${amount.toLocaleString("en-US")} \u062C.\u0633.`
   });
 });
+function sanitizeContactPayload(input) {
+  const phones = (Array.isArray(input?.phones) ? input.phones : []).map((p) => {
+    const digits = String(p?.raw || "").replace(/[^0-9]/g, "");
+    const raw = normalizeSudanPhone(digits) ? `249${normalizeSudanPhone(digits)}` : digits;
+    return {
+      raw: raw.slice(0, 15),
+      display: String(p?.display || "").trim().slice(0, 30) || (raw ? `+${raw}` : ""),
+      label: String(p?.label || "").trim().slice(0, 40)
+    };
+  }).filter((p) => p.raw.length >= 9).slice(0, 6);
+  const emails = (Array.isArray(input?.emails) ? input.emails : []).map((e) => ({
+    address: String(e?.address || "").trim().slice(0, 120),
+    label: String(e?.label || "").trim().slice(0, 40)
+  })).filter((e) => /.+@.+\..+/.test(e.address)).slice(0, 6);
+  const socials = (Array.isArray(input?.socials) ? input.socials : []).map((s2) => {
+    const name = String(s2?.name || "").trim().slice(0, 40);
+    const handle = String(s2?.handle || "").trim().slice(0, 60);
+    let url = String(s2?.url || "").trim().slice(0, 300);
+    if (!url && handle) {
+      const slug = handle.replace(/^@/, "");
+      const n = name.toLowerCase();
+      if (n.includes("\u062A\u064A\u0643") || n.includes("tiktok")) url = `https://www.tiktok.com/@${slug}`;
+      else if (n.includes("\u0627\u0646\u0633\u062A") || n.includes("insta")) url = `https://www.instagram.com/${slug}`;
+      else if (n.includes("\u0641\u064A\u0633\u0628\u0648\u0643") || n.includes("face")) url = `https://www.facebook.com/${slug}`;
+      else if (n.includes("\u064A\u0648\u062A\u064A\u0648\u0628") || n.includes("youtu")) url = `https://www.youtube.com/@${slug}`;
+      else if (n.includes("\u062A\u0644\u062C\u0631\u0627\u0645") || n.includes("teleg")) url = `https://t.me/${slug}`;
+    }
+    return {
+      key: String(s2?.key || name || "social").trim().slice(0, 20),
+      name,
+      handle,
+      url,
+      accent: String(s2?.accent || "text-slate-600").slice(0, 40),
+      badge: String(s2?.badge || "").trim().slice(0, 40)
+    };
+  }).filter((x) => x.url || x.handle).slice(0, 10);
+  return { phones, emails, socials };
+}
 apiRouter.get("/platform/contact", (req, res) => {
   const s = db.getSchema().platformSettings?.[0] || {};
-  const out = {
+  const platform = {
     phones: Array.isArray(s.contactPhones) ? s.contactPhones : [],
     emails: Array.isArray(s.contactEmails) ? s.contactEmails : [],
     socials: Array.isArray(s.contactSocials) ? s.contactSocials : [],
     updatedAt: s.contactUpdatedAt || null
   };
+  const tenantId = String(req.query.tenantId || "").trim();
+  const tenant = tenantId ? db.getTenant(tenantId) : null;
+  const store = tenant?.contact || {};
+  const hasStore = (arr) => Array.isArray(arr) && arr.length > 0;
   res.setHeader("Cache-Control", "no-store");
-  res.json(out);
+  res.json({
+    phones: hasStore(store.phones) ? store.phones : platform.phones,
+    emails: hasStore(store.emails) ? store.emails : platform.emails,
+    socials: hasStore(store.socials) ? store.socials : platform.socials,
+    updatedAt: hasStore(store.phones) ? store.updatedAt || null : platform.updatedAt,
+    /** هل هذه بيانات المتجر أم بيانات المنصة؟ (للعرض والتشخيص) */
+    source: hasStore(store.phones) ? "store" : "platform",
+    tenantId: tenant?.id || null,
+    /** بيانات المنصة دائماً — تحتاجها لوحة الإدارة */
+    platform
+  });
 });
 apiRouter.put("/platform/contact", adminAuthMiddleware, (req, res) => {
-  const { phones, emails, socials } = req.body || {};
-  const cleanPhones = (Array.isArray(phones) ? phones : []).map((p) => ({
-    raw: String(p?.raw || "").replace(/[^0-9]/g, "").slice(0, 15),
-    display: String(p?.display || p?.raw || "").trim().slice(0, 30),
-    label: String(p?.label || "").trim().slice(0, 40)
-  })).filter((p) => p.raw.length >= 9).slice(0, 6);
-  const cleanEmails = (Array.isArray(emails) ? emails : []).map((e) => ({
-    address: String(e?.address || "").trim().slice(0, 120),
-    label: String(e?.label || "").trim().slice(0, 40)
-  })).filter((e) => /.+@.+\..+/.test(e.address)).slice(0, 6);
-  const cleanSocials = (Array.isArray(socials) ? socials : []).map((s2) => ({
-    key: String(s2?.key || "").trim().slice(0, 20),
-    name: String(s2?.name || "").trim().slice(0, 40),
-    handle: String(s2?.handle || "").trim().slice(0, 60),
-    url: String(s2?.url || "").trim().slice(0, 300),
-    accent: String(s2?.accent || "text-slate-600").slice(0, 40),
-    badge: String(s2?.badge || "").trim().slice(0, 40)
-  })).filter((x) => /^https?:\/\//.test(x.url)).slice(0, 10);
+  const { phones, emails, socials } = sanitizeContactPayload(req.body || {});
   const schema = db.getSchema();
   if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
   const row = schema.platformSettings[0] || { id: "platform" };
-  row.contactPhones = cleanPhones;
-  row.contactEmails = cleanEmails;
-  row.contactSocials = cleanSocials;
+  row.contactPhones = phones;
+  row.contactEmails = emails;
+  row.contactSocials = socials;
   row.contactUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
   schema.platformSettings[0] = row;
   db.commit();
@@ -11461,9 +11500,9 @@ apiRouter.put("/platform/contact", adminAuthMiddleware, (req, res) => {
     action: "UPDATE_PLATFORM_CONTACT",
     entity: "PlatformSettings",
     entityId: "platform",
-    details: `\u062A\u062D\u062F\u064A\u062B \u062C\u0647\u0627\u062A \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0627\u0644\u0639\u0627\u0645\u0629 (${cleanPhones.length} \u0647\u0627\u062A\u0641\u0627\u064B\u060C ${cleanEmails.length} \u0628\u0631\u064A\u062F\u0627\u064B)`
+    details: `\u062A\u062D\u062F\u064A\u062B \u062C\u0647\u0627\u062A \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0627\u0644\u0639\u0627\u0645\u0629 (${phones.length} \u0647\u0627\u062A\u0641\u0627\u064B\u060C ${emails.length} \u0628\u0631\u064A\u062F\u0627\u064B\u060C ${socials.length} \u062D\u0633\u0627\u0628\u0627\u064B)`
   });
-  res.json({ success: true, phones: cleanPhones, emails: cleanEmails, socials: cleanSocials });
+  res.json({ success: true, phones, emails, socials });
 });
 apiRouter.get("/subscriptions/payment-details", (_req, res) => {
   upgradeLegacyPaymentSettings();

@@ -50,6 +50,16 @@ export interface Tenant {
   subscriptionPlanId: string;
   subscriptionExpiresAt: string;
   settings: TenantSettings;
+  /**
+   * جهات اتصال هذا المتجر: أرقامه وبريده وحساباته.
+   * فارغة ⇒ تُعرض جهات اتصال المنصة كما هي (توافق خلفي).
+   */
+  contact?: {
+    phones?: Array<{ raw: string; display: string; label: string }>;
+    emails?: Array<{ address: string; label: string }>;
+    socials?: Array<{ key: string; name: string; handle: string; url: string; accent: string; badge: string }>;
+    updatedAt?: string;
+  };
   createdAt: string;
   /** Hashed store access code — never store plaintext. */
   merchantCodeHash?: string;

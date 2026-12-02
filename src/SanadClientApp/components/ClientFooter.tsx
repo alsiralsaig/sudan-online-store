@@ -26,6 +26,8 @@ interface ClientFooterProps {
   wishlistCount: number;
   loyaltyPoints: number;
   storeName?: string;
+  /** متجر مفتوح: تُعرض جهات اتصاله إن ضبطها بدل جهات اتصال المنصة */
+  tenantId?: string;
 }
 
 interface SocialChannel {
@@ -42,9 +44,10 @@ export const ClientFooter: React.FC<ClientFooterProps> = ({
   wishlistCount,
   loyaltyPoints,
   storeName = 'سند للتجارة ونقاط البيع الذكية',
+  tenantId,
 }) => {
   /* أرقام التواصل: المحفوظ في الإدارة أولاً، وإلا الافتراضي المنشور */
-  const contact = usePublicContact();
+  const contact = usePublicContact(tenantId);
   const { isInstallable, promptInstall } = usePwaInstall();
 
   // Contact form state

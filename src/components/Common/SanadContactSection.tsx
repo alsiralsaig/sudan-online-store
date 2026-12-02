@@ -50,6 +50,11 @@ interface Props {
   title?: string;
   subtitle?: string;
   className?: string;
+  /**
+   * معرّف المتجر: تُعرض جهات اتصاله إن ضبطها، وإلا جهات اتصال المنصة.
+   * يُمرَّر من تطبيق التاجر — لأن الأرقام داخل المتجر يجب أن تكون أرقامه.
+   */
+  tenantId?: string;
 }
 
 /**
@@ -62,9 +67,10 @@ export const SanadContactSection: React.FC<Props> = ({
   title = 'تواصل معنا',
   subtitle = 'نجيك على الواتساب أو نتكلم معاك مباشرة — أي وقت.',
   className = '',
+  tenantId,
 }) => {
   /* الأرقام والبريد والشبكات القابلة للتعديل من لوحة الإدارة */
-  const contact = usePublicContact();
+  const contact = usePublicContact(tenantId);
   const dark = variant === 'dark';
 
   const card = dark

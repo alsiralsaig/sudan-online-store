@@ -3,6 +3,7 @@ import { Phone, MessageCircle, Save, AlertCircle, CheckCircle, Store, MapPin, Us
 import type { Tenant } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
 import { normalizeSudanPhone, formatSudanPhone, toWhatsAppDigits } from '../../lib/sudanPhone.ts';
+import { ContactEditor, type ContactDraft } from '../Common/ContactEditor.tsx';
 
 /**
  * «بيانات المتجر والتواصل» — صاحب المتجر يغيّر رقم هاتفه بنفسه.
@@ -36,6 +37,13 @@ export const StoreProfileView: React.FC<StoreProfileViewProps> = ({ tenant, onRe
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  /*
+   * جهات اتصال المتجر: أرقامه وبريده وحساباته. تبدأ فارغة، وإن لم يضف شيئاً
+   * تبقى أرقام المنصة معروضة (لا يظهر فراغ). أول ما يضيف رقماً، يُستبدل
+   * عرض المنصة بأرقامه هو في تذييل متجره.
+   */
+  const [contact, setContact] = useState<ContactDraft>({ phones: [], emails: [], socials: [] });
+  const [contactLoaded, setContactLoaded] = useState(false);
 
   useEffect(() => {
     if (!tenant) return;
@@ -47,6 +55,17 @@ export const StoreProfileView: React.FC<StoreProfileViewProps> = ({ tenant, onRe
       city: tenant.city || '',
       address: tenant.address || '',
     });
+  }, [tenant]);
+
+  useEffect(() => {
+    if (!tenant) return;
+    const own = (tenant as any).contact;
+    setContact({
+      phones: Array.isArray(own?.phones) ? own.phones : [],
+      emails: Array.isArray(own?.emails) ? own.emails : [],
+      socials: Array.isArray(own?.socials) ? own.socials : [],
+    });
+    setContactLoaded(true);
   }, [tenant]);
 
   const phoneNormalized = useMemo(() => normalizeSudanPhone(form.phone), [form.phone]);
@@ -83,8 +102,18 @@ export const StoreProfileView: React.FC<StoreProfileViewProps> = ({ tenant, onRe
         city: form.city.trim(),
         address: form.address.trim(),
         settings: { bankakPhone: wa || phoneNormalized } as any,
-      });
-      setOk(phoneChanged ? 'تم تحديث رقم الهاتف — ستصله عليه إشعارات التحويل والاتصالات.' : 'تم حفظ بيانات المتجر.');
+        contact: {
+          phones: contact.phones
+            .filter((p) => normalizeSudanPhone(p.raw))
+            .map((p) => {
+              const n = normalizeSudanPhone(p.raw)!;
+              return { raw: `249${n}`, display: p.display.trim() || `+249 ${n.slice(0, 2)} ${n.slice(2, 5)} ${n.slice(5)}`, label: p.label.trim() };
+            }),
+          emails: contact.emails.filter((e) => /.+@.+\..+/.test(e.address)),
+          socials: contact.socials.filter((sc) => sc.url.trim() || sc.handle.trim()),
+        },
+      } as any);
+      setOk(phoneChanged ? 'تم تحديث رقم الهاتف — ستصله عليه إشعارات التحويل والاتصالات.' : 'تم حفظ بيانات المتجر وجهات الاتصال.');
       onRefresh();
     } catch (err: any) {
       setError(err?.message || 'تعذّر الحفظ، حاول مرة أخرى.');
@@ -207,6 +236,16 @@ export const StoreProfileView: React.FC<StoreProfileViewProps> = ({ tenant, onRe
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
+        </div>
+
+        <div className="border-t border-slate-200 pt-3">
+          <div className="mb-2">
+            <h3 className="text-xs font-black text-slate-800">أرقام التواصل والشبكات الظاهرة في متجرك</h3>
+            <p className="text-[10.5px] text-slate-500">
+              ما تكتبه هنا يظهر أسفل متجرك بدل أرقام المنصة العامة. اتركه فارغاً لتبقى أرقام المنصة.
+            </p>
+          </div>
+          {contactLoaded && <ContactEditor value={contact} onChange={setContact} />}
         </div>
 
         <button

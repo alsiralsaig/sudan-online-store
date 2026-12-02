@@ -1250,13 +1250,15 @@ class ApiClient {
   }
 
   /** جهات الاتصال العامة (أرقام/بريد/شبكات) — تُدار من لوحة الإدارة. */
-  public async getPlatformContact(): Promise<{
+  public async getPlatformContact(tenantId?: string): Promise<{
     phones: Array<{ raw: string; display: string; label: string }>;
     emails: Array<{ address: string; label: string }>;
     socials: Array<{ key: string; name: string; handle: string; url: string; accent: string; badge: string }>;
     updatedAt: string | null;
+    /** 'store' = أرقام المتجر · 'platform' = أرقام المنصة */
+    source?: 'store' | 'platform';
   }> {
-    return this.request('/platform/contact');
+    return this.request(`/platform/contact${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`);
   }
 
   /** حفظ جهات الاتصال العامة — إدارة المنصة فقط. */

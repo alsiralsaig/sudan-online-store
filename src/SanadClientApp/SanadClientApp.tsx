@@ -87,7 +87,7 @@ export const SanadClientApp: React.FC<SanadClientAppProps> = ({
     browseRecorder.current(mode, category);
   };
   const [selectedAdForDetail, setSelectedAdForDetail] = useState<ClientMarketAd | null>(null);
-  const [openStore, setOpenStore] = useState<{ slug: string; name?: string } | null>(null);
+  const [openStore, setOpenStore] = useState<{ slug: string; name?: string; tenantId?: string } | null>(null);
 
   /** فتح متجر من الكتالوج العام بالسكك أو المعرّف. */
   const openStoreBySlug = (idOrSlug: string) => {
@@ -511,7 +511,7 @@ export const SanadClientApp: React.FC<SanadClientAppProps> = ({
             initialCategory={browseCategory}
             onBack={() => go({ page: 'market_home', tab: 'market_home' }, () => setActiveTab('market_home'))}
             onCreateAd={() => setIsCreateModalOpen(true)}
-            onOpenStore={(slug, name) => go({ page: 'store', id: slug, tab: activeTab }, () => setOpenStore({ slug, name }))}
+            onOpenStore={(slug, name, tenantId) => go({ page: 'store', id: slug, tab: activeTab }, () => setOpenStore({ slug, name, tenantId }))}
           />
         )}
 
@@ -899,7 +899,7 @@ export const SanadClientApp: React.FC<SanadClientAppProps> = ({
         onOpenStore={(ad) => {
           if (!ad.storeSlug) return;
           setSelectedAdForDetail(null);
-          setOpenStore({ slug: ad.storeSlug, name: ad.storeName || ad.publisherName });
+          setOpenStore({ slug: ad.storeSlug, name: ad.storeName || ad.publisherName, tenantId: (ad as any).storeTenantId || (ad as any).tenantId });
         }}
       />
 
@@ -939,6 +939,7 @@ export const SanadClientApp: React.FC<SanadClientAppProps> = ({
         wishlistCount={wishlist.length}
         loyaltyPoints={loyaltyAccount.currentPoints}
         storeName={tenant?.tradeName || tenant?.name}
+        tenantId={openStore?.tenantId || tenant?.id}
       />
 
       {/* 8. Fixed Bottom Navigation Bar (Screenshot 2) */}

@@ -630,7 +630,7 @@ export default function App() {
             <SanadErrorBoundary appName="لوحة الإدارة">
               <CentralAdminView />
             </SanadErrorBoundary>
-            <SanadContactSection variant="dark" title="تواصل مع فريق سند" />
+            <SanadContactSection variant="dark" title="تواصل مع فريق سند" tenantId={tenant?.id} />
           </div>
         </div>
         <SanadWhatsAppFab app="admin" />
@@ -1113,7 +1113,7 @@ export default function App() {
       {/* Reach-us: phones / WhatsApp / e-mail / social pages */}
       <footer className="mt-6 px-4 pb-6 sm:px-6">
         <div className="max-w-5xl mx-auto">
-          <SanadContactSection variant="light" />
+          <SanadContactSection variant="light" tenantId={tenant?.id} />
         </div>
       </footer>
 

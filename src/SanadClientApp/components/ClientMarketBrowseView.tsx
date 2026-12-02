@@ -59,7 +59,7 @@ interface Props {
   onBack: () => void;
   onCreateAd: () => void;
   onOpenShowroomListings?: (showroomName: string) => void;
-  onOpenStore?: (slug: string, name?: string) => void;
+  onOpenStore?: (slug: string, name?: string, tenantId?: string) => void;
 }
 
 /** الأقسام المعروضة كبلاطات — المفاتيح تطابق تصنيفات قاعدة البيانات */
@@ -391,7 +391,7 @@ export const ClientMarketBrowseView: React.FC<Props> = ({
                       <div className="flex items-center gap-1.5 pt-1">
                         <button
                           type="button"
-                          onClick={() => onOpenStore?.(st.slug, label)}
+                          onClick={() => onOpenStore?.(st.slug, label, st.id)}
                           className="flex-1 rounded-lg bg-emerald-700 py-1.5 text-center text-[11px] font-black text-white"
                         >
                           افتح المتجر

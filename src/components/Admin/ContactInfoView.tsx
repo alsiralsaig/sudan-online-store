@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Phone, Mail, Share2, Plus, Trash2, Save, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Share2, Save, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { ContactEditor, type ContactDraft } from '../Common/ContactEditor.tsx';
 import { api } from '../../lib/api.ts';
 import { SANAD_PHONES, SANAD_EMAILS, SANAD_SOCIALS } from '../../lib/contact.ts';
 
@@ -26,9 +27,12 @@ const fromSocial = (s: any): SocialRow => ({
 });
 
 export const ContactInfoView: React.FC = () => {
-  const [phones, setPhones] = useState<PhoneRow[]>(SANAD_PHONES.map(fromPhone));
-  const [emails, setEmails] = useState<EmailRow[]>(SANAD_EMAILS.map((e) => ({ ...e })));
-  const [socials, setSocials] = useState<SocialRow[]>(SANAD_SOCIALS.map(fromSocial));
+  /* نبدأ بالمنشور في الكود، ويحلّ محله ما هو محفوظ في قاعدة البيانات */
+  const [draft, setDraft] = useState<ContactDraft>({
+    phones: SANAD_PHONES.map(fromPhone),
+    emails: SANAD_EMAILS.map((e) => ({ ...e })),
+    socials: SANAD_SOCIALS.map(fromSocial),
+  });
   const [busy, setBusy] = useState<'load' | 'save' | null>('load');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -37,11 +41,13 @@ export const ContactInfoView: React.FC = () => {
   useEffect(() => {
     (async () => {
       try {
-        const res: any = await (api as any).getPlatformContact();
+        const res: any = await api.getPlatformContact();
         /* ما حُفظ سابقاً يحلّ محلّ الافتراضي؛ وما لم يُحفظ يبقى ظاهراً */
-        if (Array.isArray(res.phones) && res.phones.length) setPhones(res.phones);
-        if (Array.isArray(res.emails) && res.emails.length) setEmails(res.emails);
-        if (Array.isArray(res.socials) && res.socials.length) setSocials(res.socials);
+        setDraft((prev) => ({
+          phones: res.phones?.length ? res.phones : prev.phones,
+          emails: res.emails?.length ? res.emails : prev.emails,
+          socials: res.socials?.length ? res.socials : prev.socials,
+        }));
         if (res.updatedAt) setSavedOnce(true);
       } catch {
         /* الافتراضي المنشور يبقى معروضاً */
@@ -56,7 +62,7 @@ export const ContactInfoView: React.FC = () => {
     setError('');
     setMessage('');
     try {
-      const res: any = await (api as any).savePlatformContact({ phones, emails, socials });
+      const res: any = await api.savePlatformContact(draft);
       if (res?.success) {
         setMessage('تم الحفظ — الأرقام الجديدة تظهر لكل الزوار الآن، بلا حاجة لإعادة نشر.');
         setSavedOnce(true);
@@ -86,98 +92,7 @@ export const ContactInfoView: React.FC = () => {
         </p>
       </div>
 
-      {/* الهواتف */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="mb-2 flex items-center justify-between">
-          <h4 className="flex items-center gap-1.5 text-[13px] font-black text-slate-800">
-            <Phone className="h-4 w-4 text-emerald-600" /> أرقام الهاتف
-          </h4>
-          <button
-            type="button"
-            onClick={() => setPhones((p) => [...p, { raw: '', display: '', label: '' }])}
-            className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
-          >
-            <Plus className="h-3 w-3" /> إضافة رقم
-          </button>
-        </div>
-        <div className="space-y-2">
-          {phones.map((p, i) => (
-            <div key={i} className="grid grid-cols-12 gap-2">
-              <input className={`${input} col-span-3`} value={p.label} placeholder="التسمية (الخط الرئيسي)"
-                onChange={(e) => setPhones((prev) => prev.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
-              <input className={`${input} col-span-4 font-mono`} dir="ltr" value={p.raw} placeholder="249912345678"
-                onChange={(e) => setPhones((prev) => prev.map((x, j) => (j === i ? { ...x, raw: e.target.value } : x)))} />
-              <input className={`${input} col-span-4`} dir="ltr" value={p.display} placeholder="+249 91 234 5678"
-                onChange={(e) => setPhones((prev) => prev.map((x, j) => (j === i ? { ...x, display: e.target.value } : x)))} />
-              <button type="button" onClick={() => setPhones((prev) => prev.filter((_, j) => j !== i))}
-                className="col-span-1 flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50">
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
-        </div>
-        <p className="mt-2 text-[10.5px] text-slate-500">
-          الرقم بصيغة دولية بلا + (مثال 249912345678) — يُستخدم في زرّي «اتصال» و«واتساب».
-        </p>
-      </section>
-
-      {/* البريد */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="mb-2 flex items-center justify-between">
-          <h4 className="flex items-center gap-1.5 text-[13px] font-black text-slate-800">
-            <Mail className="h-4 w-4 text-sky-600" /> البريد الإلكتروني
-          </h4>
-          <button type="button" onClick={() => setEmails((p) => [...p, { address: '', label: '' }])}
-            className="flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white">
-            <Plus className="h-3 w-3" /> إضافة بريد
-          </button>
-        </div>
-        <div className="space-y-2">
-          {emails.map((e, i) => (
-            <div key={i} className="grid grid-cols-12 gap-2">
-              <input className={`${input} col-span-4`} value={e.label} placeholder="التسمية"
-                onChange={(ev) => setEmails((prev) => prev.map((x, j) => (j === i ? { ...x, label: ev.target.value } : x)))} />
-              <input className={`${input} col-span-7 font-mono`} dir="ltr" value={e.address} placeholder="name@example.com"
-                onChange={(ev) => setEmails((prev) => prev.map((x, j) => (j === i ? { ...x, address: ev.target.value } : x)))} />
-              <button type="button" onClick={() => setEmails((prev) => prev.filter((_, j) => j !== i))}
-                className="col-span-1 flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50">
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* الشبكات */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="mb-2 flex items-center justify-between">
-          <h4 className="flex items-center gap-1.5 text-[13px] font-black text-slate-800">
-            <Share2 className="h-4 w-4 text-fuchsia-600" /> حسابات التواصل
-          </h4>
-          <button type="button"
-            onClick={() => setSocials((p) => [...p, { key: '', name: '', handle: '', url: '', accent: 'text-slate-600', badge: '' }])}
-            className="flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white">
-            <Plus className="h-3 w-3" /> إضافة حساب
-          </button>
-        </div>
-        <div className="space-y-2">
-          {socials.map((sc, i) => (
-            <div key={i} className="grid grid-cols-12 gap-2">
-              <input className={`${input} col-span-2`} value={sc.name} placeholder="الاسم"
-                onChange={(e) => setSocials((prev) => prev.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-              <input className={`${input} col-span-3 font-mono`} dir="ltr" value={sc.handle} placeholder="@handle"
-                onChange={(e) => setSocials((prev) => prev.map((x, j) => (j === i ? { ...x, handle: e.target.value } : x)))} />
-              <input className={`${input} col-span-6 font-mono`} dir="ltr" value={sc.url} placeholder="https://..."
-                onChange={(e) => setSocials((prev) => prev.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} />
-              <button type="button" onClick={() => setSocials((prev) => prev.filter((_, j) => j !== i))}
-                className="col-span-1 flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50">
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
-        </div>
-        <p className="mt-2 text-[10.5px] text-slate-500">الروابط التي لا تبدأ بـ https:// تُرفض عند الحفظ.</p>
-      </section>
+      <ContactEditor value={draft} onChange={setDraft} platformHint />
 
       {message ? (
         <p className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11.5px] font-bold text-emerald-800">
