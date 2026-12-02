@@ -4457,6 +4457,7 @@ apiRouter.get('/subscriptions/current', merchantAuthMiddleware, (req, res) => {
  * الحساب فقط، ولا تحتوي هاتفاً واحداً.
  */
 apiRouter.get('/subscriptions/payment-details', (_req, res) => {
+  upgradeLegacyPaymentSettings();
   const s: any = (db.getSchema() as any).platformSettings?.[0] || {};
   const accounts = [
     { bankName: s.subscriptionBankName || '', accountNumber: s.subscriptionAccountNumber || '', accountName: s.subscriptionAccountName || '' },
@@ -4523,7 +4524,57 @@ apiRouter.put('/subscriptions/payment-account', adminAuthMiddleware, (req, res) 
   res.json({ success: true });
 });
 
+/**
+ * ترقية لمرة واحدة: استبدال الأرقام التجريبية القديمة في قاعدة بيانات حيّة.
+ * -------------------------------------------------------------------------
+ * القيم الابتدائية لا تكفي — الجدول أُنشئ سابقاً بـ9918234/0912000099،
+ * والتاجر ما زال يرى الرقم التجريبي. هذه الترقية تعمل عند قراءة الشاشة أو
+ * طلب السداد، تنفّذ مرة واحدة فقط (تُعلَّم في الصف) ولا تلمس أرقاماً أدخلها
+ * المالك بنفسه.
+ */
+const LEGACY_ACCOUNT_NUMBERS = new Set(['9918234', '1982736']);
+const LEGACY_PHONES = new Set(['0912000099', '9918234']);
+const upgradeLegacyPaymentSettings = () => {
+  const schema: any = db.getSchema();
+  if (!Array.isArray(schema.platformSettings) || schema.platformSettings.length === 0) return;
+  const row = schema.platformSettings[0];
+  if (row.legacyUpgradedAt) return;
+  let touched = false;
+  if (LEGACY_ACCOUNT_NUMBERS.has(String(row.subscriptionAccountNumber || ''))) {
+    row.subscriptionAccountNumber = '';
+    row.subscriptionAccountName = '';
+    row.subscriptionBankName = '';
+    touched = true;
+  }
+  if (LEGACY_ACCOUNT_NUMBERS.has(String(row.subscriptionAccountNumber2 || ''))) {
+    row.subscriptionAccountNumber2 = '';
+    touched = true;
+  }
+  if (Array.isArray(row.subscriptionNotifyPhones)) {
+    const before = row.subscriptionNotifyPhones.length;
+    row.subscriptionNotifyPhones = row.subscriptionNotifyPhones.filter((p: string) => !LEGACY_PHONES.has(p));
+    if (row.subscriptionNotifyPhones.length !== before) touched = true;
+  }
+  if (!row.subscriptionAccountNumber && !row.subscriptionAccountNumber2) {
+    /* لا شيء مضبوط: نضع بيانات المالك المعتمدة مباشرة */
+    row.subscriptionBankName = 'بنك الخرطوم (بنكك)';
+    row.subscriptionAccountNumber = '2629085';
+    row.subscriptionAccountName = 'سند — حساب الاشتراكات';
+    row.subscriptionBankName2 = 'بنك النيل (ساهل)';
+    row.subscriptionAccountNumber2 = '08050072907001';
+    row.subscriptionAccountName2 = 'سند — حساب الاشتراكات';
+    row.subscriptionNotifyPhones = ['+249114537190', '+249913009060', '+24966704757'];
+    touched = true;
+  }
+  row.legacyUpgradedAt = new Date().toISOString();
+  if (touched) {
+    db.commit();
+    console.log('[billing] upgraded legacy payment settings to owner accounts');
+  }
+};
+
 apiRouter.get('/subscriptions/payment-account', adminAuthMiddleware, (_req, res) => {
+  upgradeLegacyPaymentSettings();
   const s: any = (db.getSchema() as any).platformSettings?.[0] || {};
   res.json({
     accounts: [

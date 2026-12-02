@@ -15,6 +15,7 @@ import {
 import type { SubscriptionPlan, SubscriptionPayment, Tenant } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
 import { uploadProductImage } from '../../lib/uploadProductMedia.ts';
+import { LiveCameraSheet } from '../Common/LiveCameraSheet.tsx';
 
 interface SubscriptionViewProps {
   tenant: Tenant | null;
@@ -38,6 +39,9 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
    */
   const [slipUrl, setSlipUrl] = useState('');
   const [slipBusy, setSlipBusy] = useState(false);
+  /* كاميرا حقيقية داخل التطبيق — لا نعتمد على input capture (يفتح الاستوديو
+     على أندرويد/كروم في كثير من الأجهزة بدل الكاميرا). */
+  const [slipCameraOpen, setSlipCameraOpen] = useState(false);
   /* بيانات حساب السداد: تُقرأ من إعدادات المنصة، لا من الكود */
   const [payAccounts, setPayAccounts] = useState<{
     accounts: { bankName: string; accountNumber: string; accountName: string }[];
@@ -414,16 +418,14 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
                         onChange={(e) => { void pickSlip(e.target.files?.[0] || null); e.target.value = ''; }}
                       />
                     </label>
-                    <label className="flex min-h-[4.5rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-400 bg-slate-50 px-2 py-2">
+                    <button
+                      type="button"
+                      onClick={() => setSlipCameraOpen(true)}
+                      className="flex min-h-[4.5rem] flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-400 bg-slate-50 px-2 py-2"
+                    >
                       <span className="text-[11px] font-bold text-slate-800">📷 تصوير الإشعار</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        className="hidden"
-                        onChange={(e) => { void pickSlip(e.target.files?.[0] || null); e.target.value = ''; }}
-                      />
-                    </label>
+                      <span className="text-[9.5px] text-slate-500">كاميرا مباشرة</span>
+                    </button>
                   </div>
                 )}
                 {slipBusy && <p className="mt-1 text-[10.5px] text-slate-500">جارٍ رفع الصورة…</p>}
@@ -431,6 +433,17 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
                 <p className="mt-1 text-[10px] text-slate-500">صوّر إشعار التحويل من تطبيق بنكك — الصورة هي مستند الاعتماد.</p>
               </div>
             </div>
+
+            {slipCameraOpen && (
+              <LiveCameraSheet
+                title="تصوير إشعار التحويل"
+                onClose={() => setSlipCameraOpen(false)}
+                onCapture={(file) => {
+                  setSlipCameraOpen(false);
+                  void pickSlip(file);
+                }}
+              />
+            )}
 
             <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
               <button

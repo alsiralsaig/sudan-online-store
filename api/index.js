@@ -10975,6 +10975,7 @@ apiRouter.get("/subscriptions/current", merchantAuthMiddleware, (req, res) => {
   });
 });
 apiRouter.get("/subscriptions/payment-details", (_req, res) => {
+  upgradeLegacyPaymentSettings();
   const s = db.getSchema().platformSettings?.[0] || {};
   const accounts = [
     { bankName: s.subscriptionBankName || "", accountNumber: s.subscriptionAccountNumber || "", accountName: s.subscriptionAccountName || "" },
@@ -11028,7 +11029,47 @@ apiRouter.put("/subscriptions/payment-account", adminAuthMiddleware, (req, res) 
   db.commit();
   res.json({ success: true });
 });
+var LEGACY_ACCOUNT_NUMBERS = /* @__PURE__ */ new Set(["9918234", "1982736"]);
+var LEGACY_PHONES = /* @__PURE__ */ new Set(["0912000099", "9918234"]);
+var upgradeLegacyPaymentSettings = () => {
+  const schema = db.getSchema();
+  if (!Array.isArray(schema.platformSettings) || schema.platformSettings.length === 0) return;
+  const row = schema.platformSettings[0];
+  if (row.legacyUpgradedAt) return;
+  let touched = false;
+  if (LEGACY_ACCOUNT_NUMBERS.has(String(row.subscriptionAccountNumber || ""))) {
+    row.subscriptionAccountNumber = "";
+    row.subscriptionAccountName = "";
+    row.subscriptionBankName = "";
+    touched = true;
+  }
+  if (LEGACY_ACCOUNT_NUMBERS.has(String(row.subscriptionAccountNumber2 || ""))) {
+    row.subscriptionAccountNumber2 = "";
+    touched = true;
+  }
+  if (Array.isArray(row.subscriptionNotifyPhones)) {
+    const before = row.subscriptionNotifyPhones.length;
+    row.subscriptionNotifyPhones = row.subscriptionNotifyPhones.filter((p) => !LEGACY_PHONES.has(p));
+    if (row.subscriptionNotifyPhones.length !== before) touched = true;
+  }
+  if (!row.subscriptionAccountNumber && !row.subscriptionAccountNumber2) {
+    row.subscriptionBankName = "\u0628\u0646\u0643 \u0627\u0644\u062E\u0631\u0637\u0648\u0645 (\u0628\u0646\u0643\u0643)";
+    row.subscriptionAccountNumber = "2629085";
+    row.subscriptionAccountName = "\u0633\u0646\u062F \u2014 \u062D\u0633\u0627\u0628 \u0627\u0644\u0627\u0634\u062A\u0631\u0627\u0643\u0627\u062A";
+    row.subscriptionBankName2 = "\u0628\u0646\u0643 \u0627\u0644\u0646\u064A\u0644 (\u0633\u0627\u0647\u0644)";
+    row.subscriptionAccountNumber2 = "08050072907001";
+    row.subscriptionAccountName2 = "\u0633\u0646\u062F \u2014 \u062D\u0633\u0627\u0628 \u0627\u0644\u0627\u0634\u062A\u0631\u0627\u0643\u0627\u062A";
+    row.subscriptionNotifyPhones = ["+249114537190", "+249913009060", "+24966704757"];
+    touched = true;
+  }
+  row.legacyUpgradedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (touched) {
+    db.commit();
+    console.log("[billing] upgraded legacy payment settings to owner accounts");
+  }
+};
 apiRouter.get("/subscriptions/payment-account", adminAuthMiddleware, (_req, res) => {
+  upgradeLegacyPaymentSettings();
   const s = db.getSchema().platformSettings?.[0] || {};
   res.json({
     accounts: [

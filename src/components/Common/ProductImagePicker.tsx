@@ -1,6 +1,7 @@
 import React from 'react';
 import { Loader2, ImagePlus, X, Camera } from 'lucide-react';
 import { uploadProductImage } from '../../lib/uploadProductMedia.ts';
+import { LiveCameraSheet } from './LiveCameraSheet.tsx';
 
 export const MAX_PRODUCT_IMAGES = 4;
 
@@ -31,6 +32,10 @@ export const ProductImagePicker: React.FC<Props> = ({
   onError,
 }) => {
   const [busy, setBusy] = React.useState(false);
+  /* الكاميرا المباشرة: زر «تصوير» كان input capture، وهو على أندرويد وكروم
+     يفتح الاستوديو في كثير من الأجهزة بدل الكاميرا — فيظن المستخدم أن
+     التصوير غير موجود. الآن نفتح كاميرا حقيقية داخل التطبيق. */
+  const [cameraTarget, setCameraTarget] = React.useState<null | 'primary' | 'extra'>(null);
 
   const pick = async (file: File | null, asPrimary: boolean) => {
     if (!file) return;
@@ -90,17 +95,14 @@ export const ProductImagePicker: React.FC<Props> = ({
               onChange={(e) => { void pick(e.target.files?.[0] || null, !primary); e.target.value = ''; }}
             />
           </label>
-          <label className="flex min-h-[3rem] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-slate-400 bg-slate-50 px-1 py-1.5">
+          <button
+            type="button"
+            onClick={() => setCameraTarget(primary ? 'extra' : 'primary')}
+            className="flex min-h-[3rem] flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-slate-400 bg-slate-50 px-1 py-1.5"
+          >
             <Camera className="h-4 w-4 text-slate-700" />
             <span className="text-[10.5px] font-bold text-slate-800">تصوير</span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => { void pick(e.target.files?.[0] || null, !primary); e.target.value = ''; }}
-            />
-          </label>
+          </button>
         </div>
       </div>
 
@@ -139,6 +141,18 @@ export const ProductImagePicker: React.FC<Props> = ({
       <p className="text-[10px] text-slate-500">
         حتى {MAX_PRODUCT_IMAGES} صور: الأولى تظهر في البطاقات، والبقية في صفحة الصنف بالمحل.
       </p>
+
+      {cameraTarget && (
+        <LiveCameraSheet
+          title={cameraTarget === 'primary' ? 'تصوير الصورة الأساسية' : 'تصوير صورة إضافية'}
+          onClose={() => setCameraTarget(null)}
+          onCapture={(file) => {
+            const asPrimary = cameraTarget === 'primary';
+            setCameraTarget(null);
+            void pick(file, asPrimary);
+          }}
+        />
+      )}
     </div>
   );
 };
