@@ -48,6 +48,8 @@ interface MarketStore {
   cover?: string;
   /** حتى 4 صور من بضاعة المتجر — تُعرض كغلاف بدل الأيقونة */
   coverImages?: string[];
+  /** عدد الأصناف النشطة في المتجر */
+  productsCount?: number;
   status?: string;
 }
 
@@ -287,7 +289,7 @@ export const ClientMarketBrowseView: React.FC<Props> = ({
                       * غلاف المتجر = صور بضاعته نفسها (بدل أيقونة الدكان).
                       * صورة واحدة تمتلئ، و2–4 صور تُعرض كشرائح جانب بعضها.
                       */}
-                    <div className="h-24 bg-emerald-50 overflow-hidden flex">
+                    <div className="relative h-24 bg-emerald-50 overflow-hidden flex">
                       {st.coverImages && st.coverImages.length > 0 ? (
                         <div className="flex w-full h-full">
                           {st.coverImages.slice(0, 4).map((src, i) => (
@@ -310,6 +312,12 @@ export const ClientMarketBrowseView: React.FC<Props> = ({
                           <span className="text-[13px] font-black">{label.trim().slice(0, 2)}</span>
                         </div>
                       )}
+                      {/* شارة عدد الأصناف — يعرف الزبون حجم المتجر قبل أن يفتحه */}
+                      {typeof st.productsCount === 'number' && st.productsCount > 0 ? (
+                        <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-black text-white backdrop-blur-xs">
+                          +{st.productsCount} صنفاً
+                        </span>
+                      ) : null}
                     </div>
                     <div className="p-3 space-y-1.5">
                       <div className="flex items-center gap-1">

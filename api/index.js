@@ -7657,8 +7657,10 @@ apiRouter.get("/auth/merchant/me", merchantAuthMiddleware, (req, res) => {
 apiRouter.get("/market/stores", (req, res) => {
   const schema = db.getSchema();
   const productsByTenant = /* @__PURE__ */ new Map();
+  const productsCountByTenant = /* @__PURE__ */ new Map();
   for (const p of schema.products) {
     if (p.isActive === false) continue;
+    productsCountByTenant.set(p.tenantId, (productsCountByTenant.get(p.tenantId) || 0) + 1);
     const list2 = productsByTenant.get(p.tenantId) || [];
     list2.push({ imageUrl: p.imageUrl, imageUrls: p.imageUrls });
     productsByTenant.set(p.tenantId, list2);
@@ -7683,6 +7685,7 @@ apiRouter.get("/market/stores", (req, res) => {
       cover: coverImages[0] || t.logo || void 0,
       coverImages,
       productImagesCount: imgs.length,
+      productsCount: productsCountByTenant.get(t.id) || 0,
       category: t.category || ""
     };
   });

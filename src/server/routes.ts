@@ -572,8 +572,11 @@ apiRouter.get('/market/stores', (req, res) => {
    * ولو لم يكن للمتجر أي صورة بضاعة نرجع للشعار ثم لشعار المنصة.
    */
   const productsByTenant = new Map<string, Array<{ imageUrl?: string; imageUrls?: string[] }>>();
+  /* عدد الأصناف النشطة لكل متجر — يظهر شارة على الغلاف («+24 صنفاً») */
+  const productsCountByTenant = new Map<string, number>();
   for (const p of schema.products) {
     if (p.isActive === false) continue;
+    productsCountByTenant.set(p.tenantId, (productsCountByTenant.get(p.tenantId) || 0) + 1);
     const list = productsByTenant.get(p.tenantId) || [];
     list.push({ imageUrl: p.imageUrl, imageUrls: (p as any).imageUrls });
     productsByTenant.set(p.tenantId, list);
@@ -600,6 +603,7 @@ apiRouter.get('/market/stores', (req, res) => {
         cover: coverImages[0] || t.logo || undefined,
         coverImages,
         productImagesCount: imgs.length,
+        productsCount: productsCountByTenant.get(t.id) || 0,
         category: (t as any).category || '',
       };
     });
