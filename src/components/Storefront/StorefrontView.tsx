@@ -20,6 +20,7 @@ import {
 import type { StorefrontOrder, Tenant, Branch, Product } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
 import { ProductImage } from '../Common/ProductImage.tsx';
+import { ProductQuickView } from './ProductQuickView.tsx';
 
 interface StorefrontViewProps {
   tenant: Tenant | null;
@@ -40,7 +41,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   // Customer Shopping State
   const [selectedCategory, setSelectedCategory] = useState('الكل');
   const [searchQuery, setSearchQuery] = useState('');
-  const [customerCart, setCustomerCart] = useState<{ product: Product; quantity: number }[]>([]);
+  const [customerCart, setCustomerCart] = useState<{ product: Product; quantity: number; variant?: string }[]>([]);
+  /* صفحة الصنف: تُفتح بالضغط على الصورة/الاسم — تعرض الصور والوصف والعبوة والمقاسات */
+  const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
 
   // Customer Checkout Modal
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
@@ -80,15 +83,16 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     0
   );
 
-  const addToCustomerCart = (p: Product) => {
+  const addToCustomerCart = (p: Product, variant?: string) => {
     setCustomerCart((prev) => {
-      const idx = prev.findIndex((item) => item.product.id === p.id);
+      const idx = prev.findIndex((item) => item.product.id === p.id && (item.variant || '') === (variant || ''));
       if (idx >= 0) {
         const next = [...prev];
         next[idx].quantity += 1;
         return next;
       }
-      return [...prev, { product: p, quantity: 1 }];
+      /* صنف بمقاس مختلف = سطر مستقل في السلة (حذاء 41 وحذاء 42) */
+      return [...prev, { product: p, quantity: 1, variant }];
     });
   };
 
@@ -247,11 +251,24 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                   key={p.id}
                   className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col hover:shadow-md transition-shadow group"
                 >
-                  <ProductImage product={p} />
+                  <button
+                    type="button"
+                    onClick={() => setQuickViewProduct(p)}
+                    className="block w-full text-right"
+                    aria-label={`تفاصيل ${p.name}`}
+                  >
+                    <ProductImage product={p} />
+                  </button>
 
                   <div className="p-2">
                     <span className="text-[10px] text-slate-400 block">{p.category}</span>
-                    <h4 className="text-xs font-bold text-slate-900 line-clamp-2 leading-snug mb-1">{p.name}</h4>
+                    <h4
+                      onClick={() => setQuickViewProduct(p)}
+                      className="text-xs font-bold text-slate-900 line-clamp-2 leading-snug mb-1 cursor-pointer"
+                    >{p.name}</h4>
+                    {p.packaging ? (
+                      <span className="mb-1 block truncate text-[10px] font-semibold text-amber-700">{p.packaging}</span>
+                    ) : null}
                     <div className="flex items-center justify-between mt-2">
                       <span className="text-xs font-bold text-emerald-700 font-mono tabular-nums">
                         {p.sellingPriceSdg.toLocaleString()} ج.س
@@ -288,6 +305,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                   <div className="flex-1 pr-2">
                     <span className="font-semibold text-slate-900 block leading-tight">
                       {item.product.name}
+                      {item.variant ? <span className="text-emerald-700"> · {item.variant}</span> : null}
                     </span>
                     <span className="font-mono text-slate-500 text-[11px]">
                       {item.product.sellingPriceSdg.toLocaleString()} ج.س
@@ -610,6 +628,16 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {/* صفحة الصنف للمتسوق — تُفتح من صورة/اسم أي صنف في الشبكة */}
+      {quickViewProduct && (
+        <ProductQuickView
+          product={quickViewProduct}
+          onClose={() => setQuickViewProduct(null)}
+          onAdd={(p) => addToCustomerCart(p)}
+          onAddWithVariant={(p, v) => addToCustomerCart(p, v)}
+        />
       )}
     </div>
   );

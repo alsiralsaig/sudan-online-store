@@ -43,6 +43,7 @@ import { CopyBarcodeButton } from '../Common/CopyBarcodeButton.tsx';
 import { LiveCameraSheet } from '../Common/LiveCameraSheet.tsx';
 import { CameraBarcodeScanner } from '../POS/CameraBarcodeScanner.tsx';
 import { ProductDetailsModal } from './ProductDetailsModal.tsx';
+import { ProductImagePicker } from '../Common/ProductImagePicker.tsx';
 import { looksLikeBarcode, normalizeBarcode, pastedBarcode, productMatchesSearch } from '../../lib/barcodeMatch.ts';
 import { uploadProductImage, uploadProductVideo, PRODUCT_VIDEO_MAX_SECONDS } from '../../lib/uploadProductMedia.ts';
 
@@ -164,6 +165,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [newTrackInventory, setNewTrackInventory] = useState(true);
   const [newCustomTaxRate, setNewCustomTaxRate] = useState('');
   const [newImageUrl, setNewImageUrl] = useState('');
+  /** صور إضافية (حتى 3) + وصف + عبوة + مقاسات اختيارية */
+  const [newImageUrls, setNewImageUrls] = useState<string[]>([]);
+  const [newDescription, setNewDescription] = useState('');
+  const [newPackaging, setNewPackaging] = useState('');
+  const [newVariants, setNewVariants] = useState('');
   /* تواريخ التتبع: الإنتاج والانتهاء (اختيارية لكن ظاهرة في كل صنف) */
   const [newProductionDate, setNewProductionDate] = useState('');
   const [newExpiryDate, setNewExpiryDate] = useState('');
@@ -469,6 +475,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         trackInventory: newTrackInventory,
         customTaxRate: newCustomTaxRate ? Number(newCustomTaxRate) : undefined,
         imageUrl: newImageUrl || undefined,
+        imageUrls: newImageUrls.length ? newImageUrls : undefined,
+        description: newDescription.trim() || undefined,
+        packaging: newPackaging.trim() || undefined,
+        variants: newVariants.split(/[,،]/).map((v) => v.trim()).filter(Boolean),
         videoUrl: newVideoUrl || undefined,
         productionDate: newProductionDate || undefined,
         expiryDate: newExpiryDate || undefined,
@@ -485,6 +495,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         setNewTrackInventory(true);
         setNewCustomTaxRate('');
         setNewImageUrl('');
+        setNewImageUrls([]);
+        setNewDescription('');
+        setNewPackaging('');
+        setNewVariants('');
         setNewProductionDate('');
         setNewExpiryDate('');
         setNewMinOrderQty('');
@@ -1421,44 +1435,52 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">صورة الصنف:</label>
-                  {newImageUrl ? (
-                    <img src={newImageUrl} alt="" className="max-h-24 w-full object-contain rounded-lg border border-slate-700 mb-1.5"  referrerPolicy="no-referrer" />
-                  ) : mediaBusy === 'image' ? (
-                    <div className="flex items-center justify-center min-h-[5rem]">
-                      <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
-                    </div>
-                  ) : null}
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setLiveCameraOpen(true)}
-                      className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-emerald-500/50 bg-emerald-500/10 px-1 py-2 min-h-[4.5rem]"
-                    >
-                      <Camera className="w-5 h-5 text-emerald-400" />
-                      <span className="font-bold text-slate-100 text-[11px]">تصوير</span>
-                      <span className="text-[9px] text-slate-400">كاميرا مباشرة</span>
-                    </button>
-                    <label className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-slate-400 bg-slate-50 px-1 py-2 cursor-pointer min-h-[4.5rem]">
-                      <ImageIcon className="w-5 h-5 text-emerald-600" />
-                      <span className="font-bold text-slate-700 text-[11px]">الاستوديو</span>
-                      <span className="text-[9px] text-slate-500">من المعرض فقط</span>
-                      <input
-                        type="file"
-                        accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp"
-                        className="hidden"
-                        onChange={(e) => {
-                          pickProductImage(e.target.files?.[0] || null);
-                          e.target.value = '';
-                        }}
+                  <label className="block font-semibold text-slate-700 mb-1">صور الصنف (حتى 4):</label>
+                  <ProductImagePicker
+                    primary={newImageUrl}
+                    extras={newImageUrls}
+                    onPrimaryChange={setNewImageUrl}
+                    onExtrasChange={setNewImageUrls}
+                    onError={setMediaError}
+                  />
+                  {/* الوصف والعبوة والمقاسات: تعمل لكل الأصناف، والمقاسات اختيارية */}
+                  <div className="mt-3 space-y-2">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">الوصف (اختياري):</label>
+                      <textarea
+                        value={newDescription}
+                        onChange={(e) => setNewDescription(e.target.value)}
+                        rows={2}
+                        maxLength={1200}
+                        placeholder="مثال: أرز مصري حبة طويلة، معبأ هذا الشهر، صلاحية 12 شهراً"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
                       />
-                    </label>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">العبوة/التعبئة (اختياري):</label>
+                      <input
+                        type="text"
+                        value={newPackaging}
+                        onChange={(e) => setNewPackaging(e.target.value)}
+                        maxLength={120}
+                        placeholder="كرتونة 24 حبة · كيس 5 كجم · علبة 12"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        المقاسات/الخيارات (اختياري — للأحذية والملابس أساساً):
+                      </label>
+                      <input
+                        type="text"
+                        value={newVariants}
+                        onChange={(e) => setNewVariants(e.target.value)}
+                        placeholder="40, 41, 42 أو أحمر، أزرق"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                      <p className="text-[10px] text-slate-500 mt-0.5">اتركه فارغاً للأصناف التي لا تُقاس (بقالة، تلفونات، مواد تموينية).</p>
+                    </div>
                   </div>
-                  {newImageUrl && (
-                    <button type="button" onClick={() => setNewImageUrl('')} className="mt-1 text-[10px] text-rose-600 font-bold">
-                      حذف الصورة
-                    </button>
-                  )}
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">

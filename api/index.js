@@ -8845,6 +8845,10 @@ apiRouter.post("/products", merchantAuthMiddleware, (req, res) => {
     videoUrl: videoUrl ? String(videoUrl) : void 0,
     /* الوصف وتاريخ الصلاحية: يُنسخان تلقائياً لكل من يربط هذا الصنف */
     description: description ? String(description).slice(0, 1200) : void 0,
+    /* صور إضافية (حتى 3) + العبوة + المقاسات الاختيارية — كل أنواع الأصناف */
+    imageUrls: Array.isArray(req.body?.imageUrls) ? req.body.imageUrls.filter((u) => typeof u === "string" && u.trim()).slice(0, 3).map((u) => String(u).slice(0, 2048)) : void 0,
+    packaging: req.body?.packaging ? String(req.body.packaging).slice(0, 120) : void 0,
+    variants: Array.isArray(req.body?.variants) ? req.body.variants.filter((v) => typeof v === "string" && v.trim()).slice(0, 30).map((v) => String(v).slice(0, 40)) : void 0,
     expiryDate: expiryDate && !Number.isNaN(Date.parse(String(expiryDate))) ? String(expiryDate) : void 0,
     /* تاريخ الإنتاج — يُستخدم لحساب الصلاحية وعرض «أنتج في / ينتهي في» */
     productionDate: productionDate && !Number.isNaN(Date.parse(String(productionDate))) ? String(productionDate) : void 0,
@@ -8918,6 +8922,20 @@ apiRouter.put("/products/:id", merchantAuthMiddleware, requireProductEditor, (re
     if (!(field in body)) continue;
     const raw = String(body[field] ?? "").trim();
     product[field] = raw === "" ? void 0 : raw;
+  }
+  if ("imageUrls" in body) {
+    const list2 = Array.isArray(body.imageUrls) ? body.imageUrls : [];
+    const clean = list2.filter((u) => typeof u === "string" && u.trim()).slice(0, 3).map((u) => u.slice(0, 2048));
+    product.imageUrls = clean.length ? clean : void 0;
+  }
+  if ("packaging" in body) {
+    const raw = String(body.packaging ?? "").trim();
+    product.packaging = raw === "" ? void 0 : raw.slice(0, 120);
+  }
+  if ("variants" in body) {
+    const list2 = Array.isArray(body.variants) ? body.variants : [];
+    const clean = list2.filter((v) => typeof v === "string" && v.trim()).slice(0, 30).map((v) => v.slice(0, 40));
+    product.variants = clean.length ? clean : void 0;
   }
   for (const field of ["purchaseCost", "sellingPriceSdg", "minStockAlert"]) if (field in body) product[field] = body[field];
   if ("minOrderQty" in body) {

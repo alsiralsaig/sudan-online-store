@@ -1975,6 +1975,14 @@ apiRouter.post('/products', merchantAuthMiddleware, (req, res) => {
     videoUrl: videoUrl ? String(videoUrl) : undefined,
     /* الوصف وتاريخ الصلاحية: يُنسخان تلقائياً لكل من يربط هذا الصنف */
     description: description ? String(description).slice(0, 1200) : undefined,
+    /* صور إضافية (حتى 3) + العبوة + المقاسات الاختيارية — كل أنواع الأصناف */
+    imageUrls: Array.isArray(req.body?.imageUrls)
+      ? (req.body.imageUrls as unknown[]).filter((u) => typeof u === 'string' && u.trim()).slice(0, 3).map((u) => String(u).slice(0, 2048))
+      : undefined,
+    packaging: req.body?.packaging ? String(req.body.packaging).slice(0, 120) : undefined,
+    variants: Array.isArray(req.body?.variants)
+      ? (req.body.variants as unknown[]).filter((v) => typeof v === 'string' && v.trim()).slice(0, 30).map((v) => String(v).slice(0, 40))
+      : undefined,
     expiryDate: expiryDate && !Number.isNaN(Date.parse(String(expiryDate))) ? String(expiryDate) : undefined,
     /* تاريخ الإنتاج — يُستخدم لحساب الصلاحية وعرض «أنتج في / ينتهي في» */
     productionDate:
@@ -2065,6 +2073,21 @@ apiRouter.put('/products/:id', merchantAuthMiddleware, requireProductEditor, (re
     if (!(field in body)) continue;
     const raw = String(body[field] ?? '').trim();
     (product as any)[field] = raw === '' ? undefined : raw;
+  }
+  /* صور إضافية + عبوة + مقاسات: مصفوفات تُستبدل كاملة، والفارغ يمسحها */
+  if ('imageUrls' in body) {
+    const list = Array.isArray(body.imageUrls) ? body.imageUrls : [];
+    const clean = list.filter((u: unknown) => typeof u === 'string' && u.trim()).slice(0, 3).map((u: string) => u.slice(0, 2048));
+    (product as any).imageUrls = clean.length ? clean : undefined;
+  }
+  if ('packaging' in body) {
+    const raw = String(body.packaging ?? '').trim();
+    (product as any).packaging = raw === '' ? undefined : raw.slice(0, 120);
+  }
+  if ('variants' in body) {
+    const list = Array.isArray(body.variants) ? body.variants : [];
+    const clean = list.filter((v: unknown) => typeof v === 'string' && v.trim()).slice(0, 30).map((v: string) => v.slice(0, 40));
+    (product as any).variants = clean.length ? clean : undefined;
   }
   for (const field of ['purchaseCost', 'sellingPriceSdg', 'minStockAlert'] as const) if (field in body) (product as any)[field] = body[field];
   if ('minOrderQty' in body) {
