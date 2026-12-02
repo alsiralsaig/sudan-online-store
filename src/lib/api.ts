@@ -1115,6 +1115,38 @@ class ApiClient {
     return this.request('/subscriptions/current');
   }
 
+  /** رفع صورة إشعار التحويل (مسار مخصص للتاجر). */
+  public async uploadSubscriptionSlip(dataUrl: string): Promise<{ success: boolean; url: string }> {
+    return this.request('/subscriptions/upload-slip', {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl }),
+    });
+  }
+
+  /** بيانات حساب سداد الاشتراك المعتمد (من إعدادات المنصة). */
+  public async getSubscriptionPaymentAccount(): Promise<{
+    bankName: string;
+    accountNumber: string;
+    accountName: string;
+    transferPhone: string;
+    configured: boolean;
+  }> {
+    return this.request('/subscriptions/payment-account');
+  }
+
+  /** حفظ بيانات حساب سداد الاشتراك — إدارة المنصة. */
+  public async saveSubscriptionPaymentAccount(payload: {
+    bankName: string;
+    accountNumber: string;
+    accountName: string;
+    transferPhone: string;
+  }): Promise<{ success: boolean }> {
+    return this.request('/subscriptions/payment-account', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
   public async submitSubscriptionPayment(payload: {
     planId: string;
     amountSdg: number;

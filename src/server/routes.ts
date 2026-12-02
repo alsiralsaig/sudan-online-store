@@ -4443,12 +4443,82 @@ apiRouter.get('/subscriptions/current', merchantAuthMiddleware, (req, res) => {
 });
 
 // Merchant submits payment for approval (e.g. Bankak transfer slip)
+/**
+ * رفع صورة إشعار التحويل من تطبيق التاجر.
+ * -------------------------------------------------------------------------
+ * لماذا مسار خاص: `/media` عام بلا حد استخدام، فتحه للتاجر يعني إمكانية
+ * رفع لا نهائي. هنا: تسجيل دخول تاجر إلزامي + صور فقط + بلا فيديو.
+ */
+apiRouter.post('/subscriptions/upload-slip', merchantAuthMiddleware, async (req, res) => {
+  try {
+    const { dataUrl } = req.body || {};
+    if (typeof dataUrl !== 'string' || !/^data:image\//.test(dataUrl)) {
+      return res.status(400).json({ error: 'أرفق صورة إشعار التحويل (JPG أو PNG).' });
+    }
+    const media = await saveMedia({ dataUrl, kind: 'image' });
+    const authReq = req as AuthenticatedRequest;
+    db.logAudit({
+      tenantId: authReq.tenantId,
+      actorId: authReq.actorId,
+      actorName: authReq.actorName,
+      action: 'UPLOAD_PAYMENT_SLIP',
+      entity: 'SubscriptionPayment',
+      entityId: media.id || '',
+      details: 'رفع صورة إشعار تحويل اشتراك',
+    });
+    res.json({ success: true, ...media });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.code, message: err.message });
+    res.status(500).json({ error: 'UPLOAD_FAILED', message: 'تعذّر رفع الصورة، حاول مرة أخرى.' });
+  }
+});
+
+/**
+ * بيانات حساب سداد الاشتراك المعتمد — تُدار من إعدادات المنصة لا من الكود.
+ * الحقول: bankName · accountNumber · accountName · transferPhone.
+ * الافتراضي في الكود «غير مضبوط» حتى لا يُشحن رقم تجريبي للناس.
+ */
+/** حفظ بيانات حساب السداد — إدارة المنصة فقط. */
+apiRouter.put('/subscriptions/payment-account', adminAuthMiddleware, (req, res) => {
+  const { bankName, accountNumber, accountName, transferPhone } = req.body || {};
+  if (!accountNumber || String(accountNumber).trim().length < 3) {
+    return res.status(400).json({ error: 'رقم الحساب مطلوب.' });
+  }
+  const schema: any = db.getSchema();
+  if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
+  const row = schema.platformSettings[0] || { id: 'platform' };
+  row.subscriptionBankName = String(bankName || '').trim().slice(0, 60);
+  row.subscriptionAccountNumber = String(accountNumber).trim().slice(0, 40);
+  row.subscriptionAccountName = String(accountName || '').trim().slice(0, 120);
+  row.subscriptionTransferPhone = String(transferPhone || '').trim().slice(0, 30);
+  row.updatedAt = new Date().toISOString();
+  schema.platformSettings[0] = row;
+  db.commit();
+  res.json({ success: true });
+});
+
+apiRouter.get('/subscriptions/payment-account', (_req, res) => {
+  const s: any = (db.getSchema() as any).platformSettings?.[0] || {};
+  res.setHeader('Cache-Control', 'public, max-age=120');
+  res.json({
+    bankName: s.subscriptionBankName || '',
+    accountNumber: s.subscriptionAccountNumber || '',
+    accountName: s.subscriptionAccountName || '',
+    transferPhone: s.subscriptionTransferPhone || '',
+    configured: !!s.subscriptionAccountNumber,
+  });
+});
+
 apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const { planId, amountSdg, paymentMethod, paymentRef, bankTransferSlipUrl } = req.body;
 
   if (!planId || !amountSdg || !paymentRef) {
     return res.status(400).json({ error: 'يرجى إدخال الباقة، المبلغ، ورقم المعاملة / إشعار بنكك' });
+  }
+  /* الصورة مستند الاعتماد — لا نقبل سداداً بلا إشعار مرفوع */
+  if (!bankTransferSlipUrl) {
+    return res.status(400).json({ error: 'أرفق صورة إشعار التحويل — لا يمكن اعتماد السداد بدونها.' });
   }
 
   const paymentRecord = {

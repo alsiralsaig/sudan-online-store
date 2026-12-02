@@ -282,7 +282,15 @@ export async function notifyLowStock(
    * لو نُفّذ الفحص عشر مرات في اليوم.
    */
   if (fresh.length > 0 && telegramEnabledFor('low_stock')) {
-    const summaryKey = `low_stock_summary:${tenantId}:${day}`;
+    /*
+     * مرة واحدة عند النقص — لا يومياً.
+     * -------------------------------------------------------------------
+     * طلب المستخدم: «مرة واحدة عند النقص». المفتاح صار لكل حالة صنف
+     * (نفاد/نقص) لا لكل يوم: لو الصنف نزل تحت الحد اليوم ثم عاد فوقه
+     * وارتفع مخزونه الشهر القادم، يصلك تنبيه جديد عند النقص التالي —
+     * لكن لا تتكرر الرسالة كل صباح لنفس الحالة.
+     */
+    const summaryKey = `low_stock_state:${tenantId}`;
     await db.reloadNotifications().catch(() => {});
     if (!db.hasNotificationKey(summaryKey)) {
       const outOfStock = fresh.filter((l) => l.includes('المتبقي 0 ')).length;

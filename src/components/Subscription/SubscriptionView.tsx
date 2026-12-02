@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { SubscriptionPlan, SubscriptionPayment, Tenant } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
+import { uploadProductImage } from '../../lib/uploadProductMedia.ts';
 
 interface SubscriptionViewProps {
   tenant: Tenant | null;
@@ -29,7 +30,33 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
   const [selectedPlanToPay, setSelectedPlanToPay] = useState<SubscriptionPlan | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'bankak' | 'syberpay'>('bankak');
   const [bankakRef, setBankakRef] = useState('');
-  const [slipUrl, setSlipUrl] = useState('/assets/images/sanad_pos_hero_1792173270140.jpg');
+  /*
+   * إشعار التحويل: كان حقلاً نصياً بخّط رابط صورة جاهزة
+   * (/assets/images/sanad_pos_hero...jpg) — أي أن كل تاجر «يرسل إشعاراً»
+   * وهو في الحقيقة يرسل صورة دعائية من المشروع! الآن رفع صورة حقيقي من
+   * المعرض أو الكاميرا، ويُرفض الإرسال بلا صورة.
+   */
+  const [slipUrl, setSlipUrl] = useState('');
+  const [slipBusy, setSlipBusy] = useState(false);
+  /* بيانات حساب السداد: تُقرأ من إعدادات المنصة، لا من الكود */
+  const [payAccount, setPayAccount] = useState<{
+    bankName: string; accountNumber: string; accountName: string; transferPhone: string; configured: boolean;
+  } | null>(null);
+  const [slipError, setSlipError] = useState('');
+
+  const pickSlip = async (file: File | null) => {
+    if (!file) return;
+    setSlipError('');
+    setSlipBusy(true);
+    try {
+      const url = await uploadProductImage(file);
+      setSlipUrl(url);
+    } catch (err: any) {
+      setSlipError(err?.message || 'تعذّر رفع صورة الإشعار.');
+    } finally {
+      setSlipBusy(false);
+    }
+  };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -50,9 +77,22 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
     loadData();
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getSubscriptionPaymentAccount()
+      .then((res) => { if (!cancelled) setPayAccount(res); })
+      .catch(() => { if (!cancelled) setPayAccount(null); });
+    return () => { cancelled = true; };
+  }, []);
+
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPlanToPay) return;
+    if (!slipUrl) {
+      setSlipError('أرفق صورة إشعار التحويل أولاً — بدونها لا يمكن اعتماد السداد.');
+      return;
+    }
     setIsSubmitting(true);
 
     try {
@@ -67,6 +107,8 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
       if (res.success) {
         setSelectedPlanToPay(null);
         setBankakRef('');
+        setSlipUrl('');
+        setSlipError('');
         setSuccessMsg(
           'تم إرسال إشعار السداد بنجاح! سيتم التحقق من الإيداع البنكي من قبل الإدارة المركزية وتجديد باقتك فوراً.'
         );
@@ -302,13 +344,27 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
                 <span className="font-bold text-red-900 block">
                   بيانات حساب سداد الاشتراك المعتمد لمنصة سند (بنكك):
                 </span>
-                <div className="space-y-1 font-mono text-red-800 text-xs">
-                  <div>
-                    رقم الحساب: <strong>9918234</strong> (بنك الخرطوم)
+                {payAccount?.configured ? (
+                  <div className="space-y-1 font-mono text-red-800 text-xs">
+                    <div>
+                      رقم الحساب: <strong>{payAccount.accountNumber}</strong>
+                      {payAccount.bankName ? ` (${payAccount.bankName})` : ''}
+                      <button
+                        type="button"
+                        onClick={() => void navigator.clipboard?.writeText(payAccount.accountNumber)}
+                        className="ms-2 rounded bg-white/70 px-1.5 py-0.5 text-[10px] font-bold text-red-900"
+                      >
+                        نسخ
+                      </button>
+                    </div>
+                    {payAccount.accountName ? <div>الاسم: {payAccount.accountName}</div> : null}
+                    {payAccount.transferPhone ? <div>هاتف التحويل: {payAccount.transferPhone}</div> : null}
                   </div>
-                  <div>الاسم: شركة سند لتقنية المعاملات المالية المحدودة</div>
-                  <div>هاتف التحويل: 0912000099</div>
-                </div>
+                ) : (
+                  <p className="rounded-lg bg-white/70 p-2 text-[11px] font-bold text-red-900">
+                    بيانات الحساب لم تُضبط بعد من إدارة المنصة — تواصل مع الدعم قبل التحويل.
+                  </p>
+                )}
                 <p className="text-[10px] text-slate-600 pt-1 border-t border-red-100">
                   يرجى إجراء التحويل من تطبيق بنكك وإدخال الرقم المرجعي لإشعار التحويل أدناه لتأكيد تجديد باقتك.
                 </p>
@@ -330,15 +386,45 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  صورة إشعار التحويل / الإيصال:
+                  صورة إشعار التحويل / الإيصال: <span className="text-rose-600">*</span>
                 </label>
-                <input
-                  type="text"
-                  value={slipUrl}
-                  onChange={(e) => setSlipUrl(e.target.value)}
-                  placeholder="رابط صورة الإشعار"
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
-                />
+                {slipUrl ? (
+                  <div className="relative overflow-hidden rounded-xl border border-emerald-300 bg-emerald-50">
+                    <img src={slipUrl} alt="إشعار التحويل" referrerPolicy="no-referrer" className="max-h-40 w-full object-contain" />
+                    <button
+                      type="button"
+                      onClick={() => setSlipUrl('')}
+                      className="absolute top-1 left-1 rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-bold text-white"
+                    >
+                      حذف الصورة
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex min-h-[4.5rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-emerald-400 bg-emerald-50 px-2 py-2">
+                      <span className="text-[11px] font-bold text-emerald-900">🖼️ من المعرض</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => { void pickSlip(e.target.files?.[0] || null); e.target.value = ''; }}
+                      />
+                    </label>
+                    <label className="flex min-h-[4.5rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-400 bg-slate-50 px-2 py-2">
+                      <span className="text-[11px] font-bold text-slate-800">📷 تصوير الإشعار</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => { void pickSlip(e.target.files?.[0] || null); e.target.value = ''; }}
+                      />
+                    </label>
+                  </div>
+                )}
+                {slipBusy && <p className="mt-1 text-[10.5px] text-slate-500">جارٍ رفع الصورة…</p>}
+                {slipError && <p className="mt-1 text-[10.5px] font-bold text-rose-700">{slipError}</p>}
+                <p className="mt-1 text-[10px] text-slate-500">صوّر إشعار التحويل من تطبيق بنكك — الصورة هي مستند الاعتماد.</p>
               </div>
             </div>
 

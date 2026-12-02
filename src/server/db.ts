@@ -100,6 +100,19 @@ export interface DatabaseSchema {
   itemLinks: ItemLink[];
   tenantApplications: TenantApplication[];
   notifications: AppNotification[];
+  /**
+   * إعدادات المنصة العامة (صف واحد): بيانات حساب سداد الاشتراك.
+   * سبب وجودها: كانت أرقام الحساب مكتوبة في الكود كقيم تجريبية
+   * (9918234 / 0912000099) فتظهر لكل تاجر ولا يمكن تغييرها بلا نشر جديد.
+   */
+  platformSettings: Array<{
+    id: string;
+    subscriptionBankName?: string;
+    subscriptionAccountNumber?: string;
+    subscriptionAccountName?: string;
+    subscriptionTransferPhone?: string;
+    updatedAt?: string;
+  }>;
   pushSubscriptions: PushSubscriptionRecord[];
   pushKeys: { id: string; publicKey: string; privateKey: string; createdAt: string }[];
   /** طلبات تصريح المالك لإضافة الموظفين */
@@ -2427,6 +2440,7 @@ class Database {
       marketAds: INITIAL_MARKET_ADS,
       tenantApplications: INITIAL_TENANT_APPLICATIONS,
       notifications: INITIAL_NOTIFICATIONS,
+      platformSettings: [],
       pushSubscriptions: [],
       pushKeys: [],
       ownerApprovals: [],

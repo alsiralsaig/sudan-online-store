@@ -29,6 +29,7 @@ import { api } from '../../lib/api.ts';
 import { ThermalReceiptSettingsView } from './ThermalReceiptSettingsView.tsx';
 import { PromotionsSettingsView } from './PromotionsSettingsView.tsx';
 import { TelegramSettingsView } from './TelegramSettingsView.tsx';
+import { PaymentAccountView } from './PaymentAccountView.tsx';
 import { MarketAdsAdminView } from './MarketAdsAdminView.tsx';
 import { MarketAuctionsAdminView } from './MarketAuctionsAdminView.tsx';
 import { TenantApplicationsAdminView } from './TenantApplicationsAdminView.tsx';
@@ -39,10 +40,10 @@ export const CentralAdminView: React.FC = () => {
   /* التبويب الافتراضي: قنوات التنبيه — أول ما يفتح المالك لوحة الإدارة
      بعد إلغاء إشعارات المتصفح يجد مكان ربط تلجرام مباشرة.
      ويمكن فتحه من رابط مباشر: ?app=super_admin&admin=channels */
-  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels'>(() => {
+  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels' | 'payment_account'>(() => {
     try {
       const fromUrl = new URLSearchParams(location.search).get('admin');
-      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels'];
+      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account'];
       if (fromUrl && allowed.includes(fromUrl)) return fromUrl as any;
     } catch { /* بلا رابط */ }
     return 'channels';
@@ -206,6 +207,7 @@ export const CentralAdminView: React.FC = () => {
   /* أقسام المنصة في مكان واحد — تُستخدم في القائمة المنسدلة */
   const adminNavItems: { id: string; label: string; count: number | null }[] = [
     { id: 'channels', label: 'قنوات التنبيه (تلجرام)', count: null },
+    { id: 'payment_account', label: 'حساب سداد الاشتراك', count: null },
     { id: 'merchants', label: 'سجل المنشآت والتجار', count: tenants.length },
     { id: 'payments_queue', label: 'طابور تدقيق السداد', count: payments.filter((p) => p.status === 'pending_review').length },
     { id: 'audit_trail', label: 'سجل التدقيق الأمني الشامل', count: null },
@@ -659,6 +661,7 @@ export const CentralAdminView: React.FC = () => {
       {/* Tab 5: Promotional Offers Management */}
       {activeTab === 'promotions' && <PromotionsSettingsView products={products} />}
       {activeTab === 'channels' && <TelegramSettingsView />}
+      {activeTab === 'payment_account' && <PaymentAccountView />}
       {activeTab === 'market_ads' && <MarketAdsAdminView />}
       {activeTab === 'market_auctions' && <MarketAuctionsAdminView />}
       {activeTab === 'tenant_requests' && <TenantApplicationsAdminView />}

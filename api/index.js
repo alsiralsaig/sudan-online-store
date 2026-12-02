@@ -3393,6 +3393,7 @@ var Database = class {
       marketAds: INITIAL_MARKET_ADS,
       tenantApplications: INITIAL_TENANT_APPLICATIONS,
       notifications: INITIAL_NOTIFICATIONS,
+      platformSettings: [],
       pushSubscriptions: [],
       pushKeys: [],
       ownerApprovals: [],
@@ -5953,7 +5954,7 @@ async function notifyLowStock(tenantId, opts = {}) {
     sent++;
   }
   if (fresh.length > 0 && telegramEnabledFor("low_stock")) {
-    const summaryKey = `low_stock_summary:${tenantId}:${day}`;
+    const summaryKey = `low_stock_state:${tenantId}`;
     await db.reloadNotifications().catch(() => {
     });
     if (!db.hasNotificationKey(summaryKey)) {
@@ -10957,11 +10958,65 @@ apiRouter.get("/subscriptions/current", merchantAuthMiddleware, (req, res) => {
     payments
   });
 });
+apiRouter.post("/subscriptions/upload-slip", merchantAuthMiddleware, async (req, res) => {
+  try {
+    const { dataUrl } = req.body || {};
+    if (typeof dataUrl !== "string" || !/^data:image\//.test(dataUrl)) {
+      return res.status(400).json({ error: "\u0623\u0631\u0641\u0642 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 (JPG \u0623\u0648 PNG)." });
+    }
+    const media = await saveMedia({ dataUrl, kind: "image" });
+    const authReq = req;
+    db.logAudit({
+      tenantId: authReq.tenantId,
+      actorId: authReq.actorId,
+      actorName: authReq.actorName,
+      action: "UPLOAD_PAYMENT_SLIP",
+      entity: "SubscriptionPayment",
+      entityId: media.id || "",
+      details: "\u0631\u0641\u0639 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631 \u062A\u062D\u0648\u064A\u0644 \u0627\u0634\u062A\u0631\u0627\u0643"
+    });
+    res.json({ success: true, ...media });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.code, message: err.message });
+    res.status(500).json({ error: "UPLOAD_FAILED", message: "\u062A\u0639\u0630\u0651\u0631 \u0631\u0641\u0639 \u0627\u0644\u0635\u0648\u0631\u0629\u060C \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+  }
+});
+apiRouter.put("/subscriptions/payment-account", adminAuthMiddleware, (req, res) => {
+  const { bankName, accountNumber, accountName, transferPhone } = req.body || {};
+  if (!accountNumber || String(accountNumber).trim().length < 3) {
+    return res.status(400).json({ error: "\u0631\u0642\u0645 \u0627\u0644\u062D\u0633\u0627\u0628 \u0645\u0637\u0644\u0648\u0628." });
+  }
+  const schema = db.getSchema();
+  if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
+  const row = schema.platformSettings[0] || { id: "platform" };
+  row.subscriptionBankName = String(bankName || "").trim().slice(0, 60);
+  row.subscriptionAccountNumber = String(accountNumber).trim().slice(0, 40);
+  row.subscriptionAccountName = String(accountName || "").trim().slice(0, 120);
+  row.subscriptionTransferPhone = String(transferPhone || "").trim().slice(0, 30);
+  row.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  schema.platformSettings[0] = row;
+  db.commit();
+  res.json({ success: true });
+});
+apiRouter.get("/subscriptions/payment-account", (_req, res) => {
+  const s = db.getSchema().platformSettings?.[0] || {};
+  res.setHeader("Cache-Control", "public, max-age=120");
+  res.json({
+    bankName: s.subscriptionBankName || "",
+    accountNumber: s.subscriptionAccountNumber || "",
+    accountName: s.subscriptionAccountName || "",
+    transferPhone: s.subscriptionTransferPhone || "",
+    configured: !!s.subscriptionAccountNumber
+  });
+});
 apiRouter.post("/subscriptions/submit-payment", merchantAuthMiddleware, (req, res) => {
   const authReq = req;
   const { planId, amountSdg, paymentMethod, paymentRef, bankTransferSlipUrl } = req.body;
   if (!planId || !amountSdg || !paymentRef) {
     return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0628\u0627\u0642\u0629\u060C \u0627\u0644\u0645\u0628\u0644\u063A\u060C \u0648\u0631\u0642\u0645 \u0627\u0644\u0645\u0639\u0627\u0645\u0644\u0629 / \u0625\u0634\u0639\u0627\u0631 \u0628\u0646\u0643\u0643" });
+  }
+  if (!bankTransferSlipUrl) {
+    return res.status(400).json({ error: "\u0623\u0631\u0641\u0642 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u2014 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0639\u062A\u0645\u0627\u062F \u0627\u0644\u0633\u062F\u0627\u062F \u0628\u062F\u0648\u0646\u0647\u0627." });
   }
   const paymentRecord = {
     id: newId("pay"),
