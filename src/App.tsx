@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header.tsx';
+import { pushNavState, readNavHash } from './lib/navHistory.ts';
 import { PosView } from './components/POS/PosView.tsx';
 import { ProductDetailsModal } from './components/Inventory/ProductDetailsModal.tsx';
 import { ShiftsView } from './components/Shifts/ShiftsView.tsx';
@@ -60,6 +61,15 @@ import {
 export default function App() {
   const [currentTab, setCurrentTab] = useState<string>('welcome');
 
+  /*
+   * كل تنقّل بين التبويبات يُسجَّل خطوة في السجل، فيرجع زر التلفون خطوة
+   * واحدة للخلف بدل الخروج من التطبيق (شكوى المستخدم).
+   */
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    pushNavState({ app: appModeRef.current, tab: currentTab });
+  }, [currentTab]);
+
   // Deep links from notifications: /?app=merchant&tab=storefront
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -95,6 +105,10 @@ export default function App() {
     return 'client';
   });
 
+  /* مرجع حيّ لوضع التطبيق — يقرأه سجل التنقّل بلا إعادة إنشاء التأثير */
+  const appModeRef = useRef<PlatformAppMode>(appMode);
+  appModeRef.current = appMode;
+
   const switchAppMode = (mode: PlatformAppMode, opts?: { replace?: boolean }) => {
     setAppMode(mode);
     localStorage.setItem('sanad_app_mode', mode);
@@ -102,12 +116,38 @@ export default function App() {
       const url = `?app=${mode}`;
       if (opts?.replace) window.history.replaceState({ app: mode }, '', url);
       else window.history.pushState({ app: mode }, '', url);
+      /* خطوة تنقّل في الـhash أيضاً: زر الرجوع في التلفون يقرأها */
+      pushNavState({ app: mode }, !!opts?.replace);
     }
   };
 
-  // زر الرجوع في أندرويد → يرجع للمنصة السابقة بدل الخروج
+  /*
+   * زر الرجوع في أندرويد → خطوة للخلف داخل التطبيق، لا خروج.
+   * ---------------------------------------------------------------------
+   * المشكلة: التنقّل (تطبيق/تبويب) كان حالة React فقط، وسجل الـWebView
+   * بخطوة واحدة، فيخرج المستخدم من التطبيق عند أول ضغطة رجوع.
+   * الآن كل تنقّل يضيف خطوة (#n=...)، وعند الرجوع نستعيد الخطوة السابقة:
+   * التطبيق ثم التبويب. أول خطوة في التطبيق تُثبَّت بـreplaceState
+   * فلا تُصبح «رجوع بلا معنى».
+   */
   useEffect(() => {
+    const applyNav = (nav: { app?: string; tab?: string }) => {
+      if (nav.app && ['client','merchant','super_admin'].includes(nav.app)) {
+        setAppMode(nav.app as PlatformAppMode);
+        localStorage.setItem('sanad_app_mode', nav.app);
+        const url = `?app=${nav.app}`;
+        try { window.history.replaceState({ app: nav.app }, '', url + window.location.hash); } catch { /* تجاهل */ }
+      }
+      if (typeof nav.tab === 'string' && nav.tab) setCurrentTab(nav.tab);
+    };
+
     const onPop = (e: PopStateEvent) => {
+      /* أولاً: خطوة الـhash (تعمل في كل إصدارات WebView) */
+      const fromHash = readNavHash(window.location.hash) || (e.state as any);
+      if (fromHash && (fromHash.app || fromHash.tab)) {
+        applyNav(fromHash);
+        return;
+      }
       const stateApp = (e.state as any)?.app as PlatformAppMode | undefined;
       if (stateApp && ['client','merchant','super_admin'].includes(stateApp)) {
         setAppMode(stateApp);
@@ -125,6 +165,8 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const cur = `?app=${appMode}`;
       if (!window.history.state?.app) window.history.replaceState({ app: appMode }, '', cur);
+      /* ثبّت الخطوة الأولى (تطبيق + تبويب) بدل إضافة خطوة وهمية */
+      pushNavState({ app: appMode, tab: 'welcome' }, true);
       window.addEventListener('popstate', onPop);
       return () => window.removeEventListener('popstate', onPop);
     }
