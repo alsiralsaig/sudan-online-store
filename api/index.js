@@ -106,6 +106,38 @@ async function discoverChats() {
     };
   }
 }
+async function probeTelegramToken() {
+  if (!token()) {
+    return { configured: false, valid: false, error: "NO_TOKEN", remedy: "\u0636\u0639 TELEGRAM_BOT_TOKEN \u0641\u064A \u0645\u062A\u063A\u064A\u0651\u0631\u0627\u062A \u0628\u064A\u0626\u0629 Vercel \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0646\u0634\u0631." };
+  }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token()}/getMe`, {
+      signal: AbortSignal.timeout(1e4)
+    });
+    const data = await res.json().catch(() => null);
+    if (data?.ok) {
+      return {
+        configured: true,
+        valid: true,
+        botUsername: data.result?.username,
+        botName: data.result?.first_name
+      };
+    }
+    return {
+      configured: true,
+      valid: false,
+      error: data?.description || `HTTP ${res.status}`,
+      remedy: "\u0627\u0644\u062A\u0648\u0643\u0646 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u0623\u064F\u0644\u063A\u064A. \u0627\u0641\u062A\u062D @BotFather \u2190 /revoke \u2190 \u0627\u0646\u0633\u062E \u0627\u0644\u062A\u0648\u0643\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0648\u0636\u0639\u0647 \u0641\u064A Vercel \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0646\u0634\u0631."
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      valid: false,
+      error: err instanceof Error ? err.message : "UNREACHABLE",
+      remedy: "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u062A\u0644\u062C\u0631\u0627\u0645 \u0645\u0646 \u0627\u0644\u062E\u0627\u062F\u0645. \u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0634\u0628\u0643\u0629 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629."
+    };
+  }
+}
 var token, chatIds, kindList, telegramConfigured, telegramChatCount, telegramEnabledFor, api, withTimeout, recentSends, REPEAT_WINDOW_MS, fingerprint, telegramStatus;
 var init_telegram = __esm({
   "src/server/telegram.ts"() {
@@ -10596,6 +10628,38 @@ apiRouter.get("/integrations/telegram/status", (_req, res) => {
 apiRouter.get("/admin/telegram/discover", adminAuthMiddleware, async (_req, res) => {
   const result = await discoverChats();
   res.json({ success: result.ok, ...result, configured: telegramConfigured() });
+});
+apiRouter.post("/admin/telegram/test-photo", adminAuthMiddleware, async (req, res) => {
+  if (!telegramConfigured()) {
+    return res.status(400).json({
+      success: false,
+      message: "\u062A\u0644\u062C\u0631\u0627\u0645 \u063A\u064A\u0631 \u0645\u0647\u064A\u0651\u0623: \u0636\u0639 TELEGRAM_BOT_TOKEN \u0648 TELEGRAM_CHAT_IDS \u0641\u064A \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645.",
+      ...telegramStatus()
+    });
+  }
+  try {
+    const dataUrl = String(req.body?.dataUrl || "");
+    if (!/^data:image\//.test(dataUrl)) {
+      return res.status(400).json({ success: false, message: "\u0635\u0648\u0631\u0629 \u0627\u062E\u062A\u0628\u0627\u0631 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629." });
+    }
+    const base64 = dataUrl.split(",")[1] || "";
+    const mime = dataUrl.slice(5, dataUrl.indexOf(";")) || "image/png";
+    const buffer = Buffer.from(base64, "base64");
+    const caption = "\u2705 *\u0645\u0646\u0635\u0629 \u0633\u0646\u062F* \u2014 \u0627\u062E\u062A\u0628\u0627\u0631 \u0625\u0631\u0641\u0627\u0642 \u0635\u0648\u0631\u0629.\n\u0647\u0643\u0630\u0627 \u062A\u0635\u0644 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631 \u0627\u0644\u062A\u062D\u0648\u064A\u0644: \u0645\u0631\u0641\u0642\u0629\u060C \u0644\u0627 \u0631\u0627\u0628\u0637\u0627\u064B.";
+    const verdict = await sendTelegramPhoto(buffer, mime, caption);
+    const tokenState = await probeTelegramToken();
+    return res.json({
+      success: verdict.sent > 0,
+      ...verdict,
+      token: tokenState,
+      ...telegramStatus()
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err instanceof Error ? err.message : "\u062A\u0639\u0630\u0651\u0631 \u0625\u0631\u0633\u0627\u0644 \u0635\u0648\u0631\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631."
+    });
+  }
 });
 apiRouter.post("/admin/telegram/test", adminAuthMiddleware, async (_req, res) => {
   if (!telegramConfigured()) {

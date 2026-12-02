@@ -200,3 +200,51 @@ export const telegramStatus = () => ({
   chats: telegramChatCount(),
   kinds: kindList(),
 });
+
+/**
+ * فحص التوكن نفسه عبر `getMe`.
+ * -------------------------------------------------------------------------
+ * الغرض: عند إبطال التوكن من @BotFather (‎/revoke‎) يصبح كل إرسال فاشلاً
+ * برسالة عامة تُخفي السبب. هنا نسأل تلجرام مباشرة عن هوية البوت فنعرف
+ * الفرق بين: توكن صالح، توكن مُلغى، وشبكة غير متاحة.
+ * لا يُعاد التوكن أبداً في الرد — فقط الحالة واسم البوت.
+ */
+export async function probeTelegramToken(): Promise<{
+  configured: boolean;
+  valid: boolean;
+  botUsername?: string;
+  botName?: string;
+  error?: string;
+  remedy?: string;
+}> {
+  if (!token()) {
+    return { configured: false, valid: false, error: 'NO_TOKEN', remedy: 'ضع TELEGRAM_BOT_TOKEN في متغيّرات بيئة Vercel ثم أعد النشر.' };
+  }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token()}/getMe`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    const data: any = await res.json().catch(() => null);
+    if (data?.ok) {
+      return {
+        configured: true,
+        valid: true,
+        botUsername: data.result?.username,
+        botName: data.result?.first_name,
+      };
+    }
+    return {
+      configured: true,
+      valid: false,
+      error: data?.description || `HTTP ${res.status}`,
+      remedy: 'التوكن غير صالح أو أُلغي. افتح @BotFather ← /revoke ← انسخ التوكن الجديد وضعه في Vercel ثم أعد النشر.',
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      valid: false,
+      error: err instanceof Error ? err.message : 'UNREACHABLE',
+      remedy: 'تعذّر الوصول إلى تلجرام من الخادم. تحقق من الشبكة ثم أعد المحاولة.',
+    };
+  }
+}

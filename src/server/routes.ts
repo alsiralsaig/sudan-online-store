@@ -35,7 +35,7 @@ import {
   sourcesWanted,
 } from './rateAnswer.ts';
 import { checkRateMoves, checkRateMovesBetween, detectMoves, whatsappConfigured, whatsappRecipientCount, sendWhatsAppTest, whatsappProviderHost, THRESHOLD_PERCENT } from './rateAlerts.ts';
-import { discoverChats, sendTelegram, sendTelegramPhoto, telegramStatus, telegramConfigured } from './telegram.ts';
+import { discoverChats, sendTelegram, sendTelegramPhoto, telegramStatus, telegramConfigured, probeTelegramToken } from './telegram.ts';
 import { ntfyStatus, sendNtfy } from './ntfy.ts';
 import { newId, newCode } from './ids.ts';
 import type { SupplyOrder, SupplyOrderItem } from '../types/index.ts';
@@ -3927,6 +3927,49 @@ apiRouter.get('/integrations/telegram/status', (_req, res) => {
 apiRouter.get('/admin/telegram/discover', adminAuthMiddleware, async (_req, res) => {
   const result = await discoverChats();
   res.json({ success: result.ok, ...result, configured: telegramConfigured() });
+});
+
+/**
+ * اختبار إرفاق صورة إلى تلجرام + تشخيص حالة التوكن.
+ * -------------------------------------------------------------------------
+ * لماذا مسار مستقل: رسالة نصية ناجحة لا تُثبت أن الصور تُرفق. إشعارات
+ * تحويل العملاء تصل **كصورة** (قاعدة المالك: لا روابط)، فلو انكسر مسار
+ * sendPhoto لا يظهر ذلك إلا عند أول تحويل حقيقي — وهذه أغلى لحظة للاكتشاف.
+ *
+ * لو المُلك/التوكن أُبطل من @BotFather، نُعيد سبباً صريحاً («توكن غير صالح
+ * أو مُلغى») بدل رسالة فشل عامة، مع خطوة العلاج.
+ */
+apiRouter.post('/admin/telegram/test-photo', adminAuthMiddleware, async (req, res) => {
+  if (!telegramConfigured()) {
+    return res.status(400).json({
+      success: false,
+      message: 'تلجرام غير مهيّأ: ضع TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_IDS في إعدادات الخادم.',
+      ...telegramStatus(),
+    });
+  }
+  try {
+    const dataUrl = String(req.body?.dataUrl || '');
+    if (!/^data:image\//.test(dataUrl)) {
+      return res.status(400).json({ success: false, message: 'صورة اختبار غير صالحة.' });
+    }
+    const base64 = dataUrl.split(',')[1] || '';
+    const mime = dataUrl.slice(5, dataUrl.indexOf(';')) || 'image/png';
+    const buffer = Buffer.from(base64, 'base64');
+    const caption = '✅ *منصة سند* — اختبار إرفاق صورة.\nهكذا تصل صورة إشعار التحويل: مرفقة، لا رابطاً.';
+    const verdict = await sendTelegramPhoto(buffer, mime, caption);
+    const tokenState = await probeTelegramToken();
+    return res.json({
+      success: verdict.sent > 0,
+      ...verdict,
+      token: tokenState,
+      ...telegramStatus(),
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err instanceof Error ? err.message : 'تعذّر إرسال صورة الاختبار.',
+    });
+  }
 });
 
 /** Sends one real test message; surfaces the exact Telegram error when any. */

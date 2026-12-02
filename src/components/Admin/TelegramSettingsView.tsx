@@ -18,9 +18,11 @@ export const TelegramSettingsView: React.FC = () => {
   const [status, setStatus] = useState<{ configured: boolean; chats: number; kinds: string[] } | null>(null);
   const [chats, setChats] = useState<{ id: string; name: string; username?: string }[]>([]);
   const [hint, setHint] = useState('');
-  const [busy, setBusy] = useState<'load' | 'discover' | 'test' | null>('load');
+  const [busy, setBusy] = useState<'load' | 'discover' | 'test' | 'photo' | null>('load');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  /* نتيجة فحص التوكن من تلجرام (getMe) — تُملأ بعد اختبار الصورة */
+  const [token, setToken] = useState<{ valid: boolean; botUsername?: string; error?: string; remedy?: string } | null>(null);
 
   const loadStatus = async () => {
     try {
@@ -67,6 +69,31 @@ export const TelegramSettingsView: React.FC = () => {
     }
   };
 
+  /**
+   * اختبار الإرفاق: يرسل صورة صغيرة حقيقية إلى تلجرام.
+   * الرسالة النصية وحدها لا تكفي — إشعارات تحويل العملاء تصل **كصورة**،
+   * ولو انكسر مسار sendPhoto لا يظهر ذلك إلا عند أول تحويل حقيقي.
+   */
+  const testPhoto = async () => {
+    setBusy('photo');
+    setError('');
+    setMessage('');
+    try {
+      /* صورة 1×1 بكسل — أصغر ما يمكن، الهدف إثبات مسار الإرفاق فقط */
+      const dot =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
+      const res = await api.testTelegramPhoto(dot);
+      const t = (res as any).token;
+      if (t) setToken(t);
+      if (res.success) setMessage('وصلت الصورة التجريبية ✅ — إشعارات التحويل ستصل مرفقة كصورة.');
+      else setError((res as any).message || `لم تُرسل الصورة (${(res as any).skipped || 'سبب غير معروف'}).`);
+    } catch (e) {
+      setError((e as Error).message || 'تعذّر إرسال الصورة التجريبية.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const copy = (text: string) => {
     void navigator.clipboard?.writeText(text);
     setMessage('تم النسخ.');
@@ -75,6 +102,30 @@ export const TelegramSettingsView: React.FC = () => {
 
   return (
     <div className="space-y-4" dir="rtl">
+      {/*
+        تشخيص صريح لحالة التوكن — يظهر بعد أي اختبار.
+        الفائدة: بعد /revoke يبقى كل إرسال فاشلاً برسالة عامة؛ هذا السطر
+        يقول للمالك «التوكن مُلغى، ضع الجديد» بدل تخمين السبب.
+      */}
+      {token && (
+        <div
+          className={`rounded-xl border p-3 text-[11.5px] font-bold ${
+            token.valid
+              ? 'border-emerald-300 bg-white text-emerald-800'
+              : 'border-rose-300 bg-rose-50 text-rose-800'
+          }`}
+        >
+          {token.valid ? (
+            <>✓ التوكن صالح — البوت: @{token.botUsername || '—'}</>
+          ) : (
+            <>
+              ✕ {token.error || 'التوكن غير صالح'} 
+              {token.remedy ? <p className="mt-1 font-normal leading-relaxed">{token.remedy}</p> : null}
+            </>
+          )}
+        </div>
+      )}
+
       <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
         <div className="flex items-center gap-2">
           <Send className="h-5 w-5 text-emerald-700" />
@@ -144,6 +195,20 @@ export const TelegramSettingsView: React.FC = () => {
           >
             {busy === 'test' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
             إرسال رسالة تجريبية
+          </button>
+
+          {/*
+            اختبار منفصل للإرفاق: رسالة نصية ناجحة لا تعني أن الصور تصل —
+            وإشعارات تحويل العملاء تصل **مرفقة كصورة** لا كنص رابط.
+          */}
+          <button
+            type="button"
+            onClick={() => void testPhoto()}
+            disabled={busy === 'photo'}
+            className="mt-2 flex items-center gap-1.5 rounded-lg bg-sky-700 px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-60"
+          >
+            {busy === 'photo' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+            اختبار إرسال صورة (كإشعار التحويل)
           </button>
         </li>
       </ol>

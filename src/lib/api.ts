@@ -1215,6 +1215,11 @@ class ApiClient {
   }
 
   /** رسالة تجريبية حقيقية — تكشف سبب الرفض كما هو من تلجرام. */
+  /** اختبار إرفاق صورة إلى تلجرام (نفس مسار إشعارات التحويل). */
+  public async testTelegramPhoto(dataUrl: string): Promise<{ success: boolean; sent: number; skipped?: string; message?: string }> {
+    return this.request('/admin/telegram/test-photo', { method: 'POST', body: JSON.stringify({ dataUrl }) });
+  }
+
   public async testTelegram(): Promise<{ success: boolean; sent: number; skipped?: string; message?: string }> {
     return this.request('/admin/telegram/test', { method: 'POST', body: JSON.stringify({}) });
   }
