@@ -107,10 +107,17 @@ export interface DatabaseSchema {
    */
   platformSettings: Array<{
     id: string;
+    /** حسابان للسداد: بنكك (بنك الخرطوم) وساهل (بنك النيل) */
     subscriptionBankName?: string;
     subscriptionAccountNumber?: string;
     subscriptionAccountName?: string;
     subscriptionTransferPhone?: string;
+    subscriptionBankName2?: string;
+    subscriptionAccountNumber2?: string;
+    subscriptionAccountName2?: string;
+    subscriptionTransferPhone2?: string;
+    /** أرقام تُرسل إليها إشعارات التحويل */
+    subscriptionNotifyPhones?: string[];
     updatedAt?: string;
   }>;
   pushSubscriptions: PushSubscriptionRecord[];
@@ -2440,7 +2447,23 @@ class Database {
       marketAds: INITIAL_MARKET_ADS,
       tenantApplications: INITIAL_TENANT_APPLICATIONS,
       notifications: INITIAL_NOTIFICATIONS,
-      platformSettings: [],
+      /*
+       * بيانات السداد المعتمدة (يملكها المالك، وتُعدَّل من لوحة الإدارة).
+       * كانت الأرقام السابقة (9918234 / 0912000099) تجريبية وتظهر للجميع.
+       */
+      platformSettings: [
+        {
+          id: 'platform',
+          subscriptionBankName: 'بنك الخرطوم (بنكك)',
+          subscriptionAccountNumber: '2629085',
+          subscriptionAccountName: 'سند — حساب الاشتراكات',
+          subscriptionBankName2: 'بنك النيل (ساهل)',
+          subscriptionAccountNumber2: '08050072907001',
+          subscriptionAccountName2: 'سند — حساب الاشتراكات',
+          subscriptionNotifyPhones: ['+249114537190', '+249913009060', '+24966704757'],
+          updatedAt: new Date().toISOString(),
+        },
+      ],
       pushSubscriptions: [],
       pushKeys: [],
       ownerApprovals: [],

@@ -39,8 +39,9 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
   const [slipUrl, setSlipUrl] = useState('');
   const [slipBusy, setSlipBusy] = useState(false);
   /* بيانات حساب السداد: تُقرأ من إعدادات المنصة، لا من الكود */
-  const [payAccount, setPayAccount] = useState<{
-    bankName: string; accountNumber: string; accountName: string; transferPhone: string; configured: boolean;
+  const [payAccounts, setPayAccounts] = useState<{
+    accounts: { bankName: string; accountNumber: string; accountName: string }[];
+    configured: boolean;
   } | null>(null);
   const [slipError, setSlipError] = useState('');
 
@@ -80,9 +81,9 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
   useEffect(() => {
     let cancelled = false;
     api
-      .getSubscriptionPaymentAccount()
-      .then((res) => { if (!cancelled) setPayAccount(res); })
-      .catch(() => { if (!cancelled) setPayAccount(null); });
+      .getSubscriptionPaymentDetails()
+      .then((res) => { if (!cancelled) setPayAccounts(res); })
+      .catch(() => { if (!cancelled) setPayAccounts(null); });
     return () => { cancelled = true; };
   }, []);
 
@@ -344,21 +345,24 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
                 <span className="font-bold text-red-900 block">
                   بيانات حساب سداد الاشتراك المعتمد لمنصة سند (بنكك):
                 </span>
-                {payAccount?.configured ? (
-                  <div className="space-y-1 font-mono text-red-800 text-xs">
-                    <div>
-                      رقم الحساب: <strong>{payAccount.accountNumber}</strong>
-                      {payAccount.bankName ? ` (${payAccount.bankName})` : ''}
-                      <button
-                        type="button"
-                        onClick={() => void navigator.clipboard?.writeText(payAccount.accountNumber)}
-                        className="ms-2 rounded bg-white/70 px-1.5 py-0.5 text-[10px] font-bold text-red-900"
-                      >
-                        نسخ
-                      </button>
-                    </div>
-                    {payAccount.accountName ? <div>الاسم: {payAccount.accountName}</div> : null}
-                    {payAccount.transferPhone ? <div>هاتف التحويل: {payAccount.transferPhone}</div> : null}
+                {payAccounts?.configured ? (
+                  <div className="space-y-2">
+                    {payAccounts.accounts.map((acc, i) => (
+                      <div key={`${acc.accountNumber}-${i}`} className="rounded-lg bg-white/70 p-2">
+                        <div className="text-[10.5px] font-black text-red-900">{acc.bankName || `حساب ${i + 1}`}</div>
+                        <div className="flex items-center gap-2 font-mono text-xs text-red-800">
+                          <strong className="text-[13px]">{acc.accountNumber}</strong>
+                          <button
+                            type="button"
+                            onClick={() => void navigator.clipboard?.writeText(acc.accountNumber)}
+                            className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-900"
+                          >
+                            نسخ
+                          </button>
+                        </div>
+                        {acc.accountName ? <div className="font-mono text-[10.5px] text-red-800">الاسم: {acc.accountName}</div> : null}
+                      </div>
+                    ))}
                   </div>
                 ) : (
                   <p className="rounded-lg bg-white/70 p-2 text-[11px] font-bold text-red-900">

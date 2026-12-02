@@ -4449,6 +4449,23 @@ apiRouter.get('/subscriptions/current', merchantAuthMiddleware, (req, res) => {
  * لماذا مسار خاص: `/media` عام بلا حد استخدام، فتحه للتاجر يعني إمكانية
  * رفع لا نهائي. هنا: تسجيل دخول تاجر إلزامي + صور فقط + بلا فيديو.
  */
+/**
+ * ما يراه التاجر في نافذة السداد: أرقام الحساب فقط.
+ * -------------------------------------------------------------------------
+ * أرقام الهواتف التي تُرسل إليها إشعارات التحويل **لا تُعاد هنا إطلاقاً** —
+ * طلب المالك «ممكن للإدارة فقط». حتى هذه النسخة العامة تحتوي أرقام
+ * الحساب فقط، ولا تحتوي هاتفاً واحداً.
+ */
+apiRouter.get('/subscriptions/payment-details', (_req, res) => {
+  const s: any = (db.getSchema() as any).platformSettings?.[0] || {};
+  const accounts = [
+    { bankName: s.subscriptionBankName || '', accountNumber: s.subscriptionAccountNumber || '', accountName: s.subscriptionAccountName || '' },
+    { bankName: s.subscriptionBankName2 || '', accountNumber: s.subscriptionAccountNumber2 || '', accountName: s.subscriptionAccountName2 || '' },
+  ].filter((a) => a.accountNumber);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ accounts, configured: accounts.length > 0 });
+});
+
 apiRouter.post('/subscriptions/upload-slip', merchantAuthMiddleware, async (req, res) => {
   try {
     const { dataUrl } = req.body || {};
@@ -4480,36 +4497,54 @@ apiRouter.post('/subscriptions/upload-slip', merchantAuthMiddleware, async (req,
  */
 /** حفظ بيانات حساب السداد — إدارة المنصة فقط. */
 apiRouter.put('/subscriptions/payment-account', adminAuthMiddleware, (req, res) => {
-  const { bankName, accountNumber, accountName, transferPhone } = req.body || {};
-  if (!accountNumber || String(accountNumber).trim().length < 3) {
-    return res.status(400).json({ error: 'رقم الحساب مطلوب.' });
+  const { accounts, notifyPhones } = req.body || {};
+  const list = Array.isArray(accounts) ? accounts.slice(0, 2) : [];
+  if (!list.some((a: any) => String(a?.accountNumber || '').trim().length >= 3)) {
+    return res.status(400).json({ error: 'أدخل رقم حساب واحداً على الأقل.' });
   }
   const schema: any = db.getSchema();
   if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
   const row = schema.platformSettings[0] || { id: 'platform' };
-  row.subscriptionBankName = String(bankName || '').trim().slice(0, 60);
-  row.subscriptionAccountNumber = String(accountNumber).trim().slice(0, 40);
-  row.subscriptionAccountName = String(accountName || '').trim().slice(0, 120);
-  row.subscriptionTransferPhone = String(transferPhone || '').trim().slice(0, 30);
+  const clean = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+  row.subscriptionBankName = clean(list[0]?.bankName, 60);
+  row.subscriptionAccountNumber = clean(list[0]?.accountNumber, 40);
+  row.subscriptionAccountName = clean(list[0]?.accountName, 120);
+  row.subscriptionBankName2 = clean(list[1]?.bankName, 60);
+  row.subscriptionAccountNumber2 = clean(list[1]?.accountNumber, 40);
+  row.subscriptionAccountName2 = clean(list[1]?.accountName, 120);
+  /* أرقام إشعارات التحويل — تُطبَّع إلى أرقام فقط بحد 20 رقماً ونطاق معقول */
+  row.subscriptionNotifyPhones = (Array.isArray(notifyPhones) ? notifyPhones : [])
+    .map((p: unknown) => String(p ?? '').replace(/[^0-9+]/g, '').slice(0, 20))
+    .filter((p: string) => p.replace(/\D/g, '').length >= 8)
+    .slice(0, 5);
   row.updatedAt = new Date().toISOString();
   schema.platformSettings[0] = row;
   db.commit();
   res.json({ success: true });
 });
 
-apiRouter.get('/subscriptions/payment-account', (_req, res) => {
+apiRouter.get('/subscriptions/payment-account', adminAuthMiddleware, (_req, res) => {
   const s: any = (db.getSchema() as any).platformSettings?.[0] || {};
-  res.setHeader('Cache-Control', 'public, max-age=120');
   res.json({
-    bankName: s.subscriptionBankName || '',
-    accountNumber: s.subscriptionAccountNumber || '',
-    accountName: s.subscriptionAccountName || '',
-    transferPhone: s.subscriptionTransferPhone || '',
-    configured: !!s.subscriptionAccountNumber,
+    accounts: [
+      {
+        bankName: s.subscriptionBankName || '',
+        accountNumber: s.subscriptionAccountNumber || '',
+        accountName: s.subscriptionAccountName || '',
+      },
+      {
+        bankName: s.subscriptionBankName2 || '',
+        accountNumber: s.subscriptionAccountNumber2 || '',
+        accountName: s.subscriptionAccountName2 || '',
+      },
+    ],
+    notifyPhones: Array.isArray(s.subscriptionNotifyPhones) ? s.subscriptionNotifyPhones : [],
+    updatedAt: s.updatedAt || null,
+    configured: !!(s.subscriptionAccountNumber || s.subscriptionAccountNumber2),
   });
 });
 
-apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, res) => {
+apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, res) => { /* sendTelegram مستورد أعلى الملف */
   const authReq = req as AuthenticatedRequest;
   const { planId, amountSdg, paymentMethod, paymentRef, bankTransferSlipUrl } = req.body;
 
@@ -4545,6 +4580,31 @@ apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, re
     entityId: paymentRecord.id,
     details: `إرسال إشعار سداد اشتراك بقيمة ${amountSdg} ج.س للمراجعة والاعتماد (مرجع: ${paymentRef})`,
   });
+
+  /*
+   * تنبيه فوري على تلجرام عند وصول إشعار تحويل جديد.
+   * المالك أرسل أرقام الهواتف «لتحويل الإشعارات»؛ أرقام الهواتف نفسها
+   * **لا تُرسل في رسالة عامة** (تلجرام هنا قناة المالك). الرسالة تحتوي
+   * مرجع العملية والمبلغ ورابط صورة الإشعار ليفتحها ويقرر فوراً.
+   */
+  const settings: any = (db.getSchema() as any).platformSettings?.[0] || {};
+  const tenant = db.getSchema().tenants.find((t) => t.id === authReq.tenantId);
+  const storeLabel = tenant?.tradeName || tenant?.name || 'متجر';
+  const lines = [
+    '*إشعار سداد اشتراك جديد*',
+    '',
+    `المتجر: ${storeLabel}`,
+    `المبلغ: ${Number(amountSdg).toLocaleString()} ج.س`,
+    `الطريقة: ${paymentMethod || 'bankak'}`,
+    `رقم العملية: ${paymentRef}`,
+    bankTransferSlipUrl ? `صورة الإشعار: ${bankTransferSlipUrl}` : 'صورة الإشعار: غير مرفقة',
+    Array.isArray(settings.subscriptionNotifyPhones) && settings.subscriptionNotifyPhones.length
+      ? `للاتصال عند التحقق: ${settings.subscriptionNotifyPhones.join(' · ')}`
+      : '',
+    '',
+    'راجع الطلب من: لوحة الإدارة ⟹ طابور تدقيق السداد.',
+  ].filter(Boolean);
+  void sendTelegram(lines.join('\n')).catch(() => {});
 
   res.json({ success: true, payment: paymentRecord });
 });

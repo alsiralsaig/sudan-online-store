@@ -3393,7 +3393,23 @@ var Database = class {
       marketAds: INITIAL_MARKET_ADS,
       tenantApplications: INITIAL_TENANT_APPLICATIONS,
       notifications: INITIAL_NOTIFICATIONS,
-      platformSettings: [],
+      /*
+       * بيانات السداد المعتمدة (يملكها المالك، وتُعدَّل من لوحة الإدارة).
+       * كانت الأرقام السابقة (9918234 / 0912000099) تجريبية وتظهر للجميع.
+       */
+      platformSettings: [
+        {
+          id: "platform",
+          subscriptionBankName: "\u0628\u0646\u0643 \u0627\u0644\u062E\u0631\u0637\u0648\u0645 (\u0628\u0646\u0643\u0643)",
+          subscriptionAccountNumber: "2629085",
+          subscriptionAccountName: "\u0633\u0646\u062F \u2014 \u062D\u0633\u0627\u0628 \u0627\u0644\u0627\u0634\u062A\u0631\u0627\u0643\u0627\u062A",
+          subscriptionBankName2: "\u0628\u0646\u0643 \u0627\u0644\u0646\u064A\u0644 (\u0633\u0627\u0647\u0644)",
+          subscriptionAccountNumber2: "08050072907001",
+          subscriptionAccountName2: "\u0633\u0646\u062F \u2014 \u062D\u0633\u0627\u0628 \u0627\u0644\u0627\u0634\u062A\u0631\u0627\u0643\u0627\u062A",
+          subscriptionNotifyPhones: ["+249114537190", "+249913009060", "+24966704757"],
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        }
+      ],
       pushSubscriptions: [],
       pushKeys: [],
       ownerApprovals: [],
@@ -10958,6 +10974,15 @@ apiRouter.get("/subscriptions/current", merchantAuthMiddleware, (req, res) => {
     payments
   });
 });
+apiRouter.get("/subscriptions/payment-details", (_req, res) => {
+  const s = db.getSchema().platformSettings?.[0] || {};
+  const accounts = [
+    { bankName: s.subscriptionBankName || "", accountNumber: s.subscriptionAccountNumber || "", accountName: s.subscriptionAccountName || "" },
+    { bankName: s.subscriptionBankName2 || "", accountNumber: s.subscriptionAccountNumber2 || "", accountName: s.subscriptionAccountName2 || "" }
+  ].filter((a) => a.accountNumber);
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ accounts, configured: accounts.length > 0 });
+});
 apiRouter.post("/subscriptions/upload-slip", merchantAuthMiddleware, async (req, res) => {
   try {
     const { dataUrl } = req.body || {};
@@ -10982,31 +11007,45 @@ apiRouter.post("/subscriptions/upload-slip", merchantAuthMiddleware, async (req,
   }
 });
 apiRouter.put("/subscriptions/payment-account", adminAuthMiddleware, (req, res) => {
-  const { bankName, accountNumber, accountName, transferPhone } = req.body || {};
-  if (!accountNumber || String(accountNumber).trim().length < 3) {
-    return res.status(400).json({ error: "\u0631\u0642\u0645 \u0627\u0644\u062D\u0633\u0627\u0628 \u0645\u0637\u0644\u0648\u0628." });
+  const { accounts, notifyPhones } = req.body || {};
+  const list2 = Array.isArray(accounts) ? accounts.slice(0, 2) : [];
+  if (!list2.some((a) => String(a?.accountNumber || "").trim().length >= 3)) {
+    return res.status(400).json({ error: "\u0623\u062F\u062E\u0644 \u0631\u0642\u0645 \u062D\u0633\u0627\u0628 \u0648\u0627\u062D\u062F\u0627\u064B \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644." });
   }
   const schema = db.getSchema();
   if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
   const row = schema.platformSettings[0] || { id: "platform" };
-  row.subscriptionBankName = String(bankName || "").trim().slice(0, 60);
-  row.subscriptionAccountNumber = String(accountNumber).trim().slice(0, 40);
-  row.subscriptionAccountName = String(accountName || "").trim().slice(0, 120);
-  row.subscriptionTransferPhone = String(transferPhone || "").trim().slice(0, 30);
+  const clean = (v, max) => String(v ?? "").trim().slice(0, max);
+  row.subscriptionBankName = clean(list2[0]?.bankName, 60);
+  row.subscriptionAccountNumber = clean(list2[0]?.accountNumber, 40);
+  row.subscriptionAccountName = clean(list2[0]?.accountName, 120);
+  row.subscriptionBankName2 = clean(list2[1]?.bankName, 60);
+  row.subscriptionAccountNumber2 = clean(list2[1]?.accountNumber, 40);
+  row.subscriptionAccountName2 = clean(list2[1]?.accountName, 120);
+  row.subscriptionNotifyPhones = (Array.isArray(notifyPhones) ? notifyPhones : []).map((p) => String(p ?? "").replace(/[^0-9+]/g, "").slice(0, 20)).filter((p) => p.replace(/\D/g, "").length >= 8).slice(0, 5);
   row.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
   schema.platformSettings[0] = row;
   db.commit();
   res.json({ success: true });
 });
-apiRouter.get("/subscriptions/payment-account", (_req, res) => {
+apiRouter.get("/subscriptions/payment-account", adminAuthMiddleware, (_req, res) => {
   const s = db.getSchema().platformSettings?.[0] || {};
-  res.setHeader("Cache-Control", "public, max-age=120");
   res.json({
-    bankName: s.subscriptionBankName || "",
-    accountNumber: s.subscriptionAccountNumber || "",
-    accountName: s.subscriptionAccountName || "",
-    transferPhone: s.subscriptionTransferPhone || "",
-    configured: !!s.subscriptionAccountNumber
+    accounts: [
+      {
+        bankName: s.subscriptionBankName || "",
+        accountNumber: s.subscriptionAccountNumber || "",
+        accountName: s.subscriptionAccountName || ""
+      },
+      {
+        bankName: s.subscriptionBankName2 || "",
+        accountNumber: s.subscriptionAccountNumber2 || "",
+        accountName: s.subscriptionAccountName2 || ""
+      }
+    ],
+    notifyPhones: Array.isArray(s.subscriptionNotifyPhones) ? s.subscriptionNotifyPhones : [],
+    updatedAt: s.updatedAt || null,
+    configured: !!(s.subscriptionAccountNumber || s.subscriptionAccountNumber2)
   });
 });
 apiRouter.post("/subscriptions/submit-payment", merchantAuthMiddleware, (req, res) => {
@@ -11039,6 +11078,23 @@ apiRouter.post("/subscriptions/submit-payment", merchantAuthMiddleware, (req, re
     entity: "SubscriptionPayment",
     entityId: paymentRecord.id,
     details: `\u0625\u0631\u0633\u0627\u0644 \u0625\u0634\u0639\u0627\u0631 \u0633\u062F\u0627\u062F \u0627\u0634\u062A\u0631\u0627\u0643 \u0628\u0642\u064A\u0645\u0629 ${amountSdg} \u062C.\u0633 \u0644\u0644\u0645\u0631\u0627\u062C\u0639\u0629 \u0648\u0627\u0644\u0627\u0639\u062A\u0645\u0627\u062F (\u0645\u0631\u062C\u0639: ${paymentRef})`
+  });
+  const settings = db.getSchema().platformSettings?.[0] || {};
+  const tenant = db.getSchema().tenants.find((t) => t.id === authReq.tenantId);
+  const storeLabel = tenant?.tradeName || tenant?.name || "\u0645\u062A\u062C\u0631";
+  const lines = [
+    "*\u0625\u0634\u0639\u0627\u0631 \u0633\u062F\u0627\u062F \u0627\u0634\u062A\u0631\u0627\u0643 \u062C\u062F\u064A\u062F*",
+    "",
+    `\u0627\u0644\u0645\u062A\u062C\u0631: ${storeLabel}`,
+    `\u0627\u0644\u0645\u0628\u0644\u063A: ${Number(amountSdg).toLocaleString()} \u062C.\u0633`,
+    `\u0627\u0644\u0637\u0631\u064A\u0642\u0629: ${paymentMethod || "bankak"}`,
+    `\u0631\u0642\u0645 \u0627\u0644\u0639\u0645\u0644\u064A\u0629: ${paymentRef}`,
+    bankTransferSlipUrl ? `\u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631: ${bankTransferSlipUrl}` : "\u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631: \u063A\u064A\u0631 \u0645\u0631\u0641\u0642\u0629",
+    Array.isArray(settings.subscriptionNotifyPhones) && settings.subscriptionNotifyPhones.length ? `\u0644\u0644\u0627\u062A\u0635\u0627\u0644 \u0639\u0646\u062F \u0627\u0644\u062A\u062D\u0642\u0642: ${settings.subscriptionNotifyPhones.join(" \xB7 ")}` : "",
+    "",
+    "\u0631\u0627\u062C\u0639 \u0627\u0644\u0637\u0644\u0628 \u0645\u0646: \u0644\u0648\u062D\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u27F9 \u0637\u0627\u0628\u0648\u0631 \u062A\u062F\u0642\u064A\u0642 \u0627\u0644\u0633\u062F\u0627\u062F."
+  ].filter(Boolean);
+  void sendTelegram(lines.join("\n")).catch(() => {
   });
   res.json({ success: true, payment: paymentRecord });
 });

@@ -1123,12 +1123,19 @@ class ApiClient {
     });
   }
 
-  /** بيانات حساب سداد الاشتراك المعتمد (من إعدادات المنصة). */
+  /** بيانات السداد التي يراها التاجر: أرقام الحساب فقط (بلا هواتف). */
+  public async getSubscriptionPaymentDetails(): Promise<{
+    accounts: { bankName: string; accountNumber: string; accountName: string }[];
+    configured: boolean;
+  }> {
+    return this.request('/subscriptions/payment-details');
+  }
+
+  /** البيانات الكاملة — للإدارة فقط (تشمل أرقام إشعارات التحويل). */
   public async getSubscriptionPaymentAccount(): Promise<{
-    bankName: string;
-    accountNumber: string;
-    accountName: string;
-    transferPhone: string;
+    accounts: { bankName: string; accountNumber: string; accountName: string }[];
+    notifyPhones: string[];
+    updatedAt: string | null;
     configured: boolean;
   }> {
     return this.request('/subscriptions/payment-account');
@@ -1136,10 +1143,8 @@ class ApiClient {
 
   /** حفظ بيانات حساب سداد الاشتراك — إدارة المنصة. */
   public async saveSubscriptionPaymentAccount(payload: {
-    bankName: string;
-    accountNumber: string;
-    accountName: string;
-    transferPhone: string;
+    accounts: { bankName: string; accountNumber: string; accountName: string }[];
+    notifyPhones: string[];
   }): Promise<{ success: boolean }> {
     return this.request('/subscriptions/payment-account', {
       method: 'PUT',
