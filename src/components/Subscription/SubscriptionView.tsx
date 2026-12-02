@@ -380,16 +380,16 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  رقم العملية / مرجع إشعار بنكك (Transaction Reference):
+                  رقم العملية / مرجع إشعار بنكك (Transaction Reference) — <span className="font-normal text-slate-500">اختياري</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={bankakRef}
                   onChange={(e) => setBankakRef(e.target.value)}
-                  placeholder="مثال: BNK-TXN-9021884"
+                  placeholder="مثال: BNK-TXN-9021884 (يمكن تركه فارغاً)"
                   className="w-full px-3 py-2 font-mono font-bold text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
                 />
+                <p className="mt-1 text-[10px] text-slate-500">لو ما عندك مرجع، اتركه فارغاً — صورة الإشعار كافية للاعتماد.</p>
               </div>
 
               <div>

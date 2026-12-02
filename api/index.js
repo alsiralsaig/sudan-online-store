@@ -11092,8 +11092,8 @@ apiRouter.get("/subscriptions/payment-account", adminAuthMiddleware, (_req, res)
 apiRouter.post("/subscriptions/submit-payment", merchantAuthMiddleware, (req, res) => {
   const authReq = req;
   const { planId, amountSdg, paymentMethod, paymentRef, bankTransferSlipUrl } = req.body;
-  if (!planId || !amountSdg || !paymentRef) {
-    return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0628\u0627\u0642\u0629\u060C \u0627\u0644\u0645\u0628\u0644\u063A\u060C \u0648\u0631\u0642\u0645 \u0627\u0644\u0645\u0639\u0627\u0645\u0644\u0629 / \u0625\u0634\u0639\u0627\u0631 \u0628\u0646\u0643\u0643" });
+  if (!planId || !amountSdg) {
+    return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0628\u0627\u0642\u0629 \u0648\u0627\u0644\u0645\u0628\u0644\u063A." });
   }
   if (!bankTransferSlipUrl) {
     return res.status(400).json({ error: "\u0623\u0631\u0641\u0642 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u2014 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0639\u062A\u0645\u0627\u062F \u0627\u0644\u0633\u062F\u0627\u062F \u0628\u062F\u0648\u0646\u0647\u0627." });
@@ -11104,7 +11104,7 @@ apiRouter.post("/subscriptions/submit-payment", merchantAuthMiddleware, (req, re
     planId,
     amountSdg: Number(amountSdg),
     paymentMethod: paymentMethod || "bankak",
-    paymentRef,
+    paymentRef: String(paymentRef || "").trim() || "\u0628\u062F\u0648\u0646 \u0645\u0631\u062C\u0639 \u2014 \u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631",
     bankTransferSlipUrl: bankTransferSlipUrl || "",
     status: "pending_review",
     submittedAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -11129,7 +11129,7 @@ apiRouter.post("/subscriptions/submit-payment", merchantAuthMiddleware, (req, re
     `\u0627\u0644\u0645\u062A\u062C\u0631: ${storeLabel}`,
     `\u0627\u0644\u0645\u0628\u0644\u063A: ${Number(amountSdg).toLocaleString()} \u062C.\u0633`,
     `\u0627\u0644\u0637\u0631\u064A\u0642\u0629: ${paymentMethod || "bankak"}`,
-    `\u0631\u0642\u0645 \u0627\u0644\u0639\u0645\u0644\u064A\u0629: ${paymentRef}`,
+    `\u0631\u0642\u0645 \u0627\u0644\u0639\u0645\u0644\u064A\u0629: ${String(paymentRef || "").trim() || "\u2014 (\u063A\u064A\u0631 \u0645\u0630\u0643\u0648\u0631\u060C \u0631\u0627\u062C\u0639 \u0627\u0644\u0635\u0648\u0631\u0629)"}`,
     bankTransferSlipUrl ? `\u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631: ${bankTransferSlipUrl}` : "\u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631: \u063A\u064A\u0631 \u0645\u0631\u0641\u0642\u0629",
     Array.isArray(settings.subscriptionNotifyPhones) && settings.subscriptionNotifyPhones.length ? `\u0644\u0644\u0627\u062A\u0635\u0627\u0644 \u0639\u0646\u062F \u0627\u0644\u062A\u062D\u0642\u0642: ${settings.subscriptionNotifyPhones.join(" \xB7 ")}` : "",
     "",

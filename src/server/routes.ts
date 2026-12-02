@@ -4599,8 +4599,9 @@ apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, re
   const authReq = req as AuthenticatedRequest;
   const { planId, amountSdg, paymentMethod, paymentRef, bankTransferSlipUrl } = req.body;
 
-  if (!planId || !amountSdg || !paymentRef) {
-    return res.status(400).json({ error: 'يرجى إدخال الباقة، المبلغ، ورقم المعاملة / إشعار بنكك' });
+  /* رقم العملية اختياري (طلب المالك): صورة الإشعار هي مستند الاعتماد */
+  if (!planId || !amountSdg) {
+    return res.status(400).json({ error: 'يرجى اختيار الباقة والمبلغ.' });
   }
   /* الصورة مستند الاعتماد — لا نقبل سداداً بلا إشعار مرفوع */
   if (!bankTransferSlipUrl) {
@@ -4613,7 +4614,7 @@ apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, re
     planId,
     amountSdg: Number(amountSdg),
     paymentMethod: paymentMethod || 'bankak',
-    paymentRef,
+    paymentRef: String(paymentRef || '').trim() || 'بدون مرجع — صورة الإشعار',
     bankTransferSlipUrl: bankTransferSlipUrl || '',
     status: 'pending_review' as const,
     submittedAt: new Date().toISOString(),
@@ -4647,7 +4648,7 @@ apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, re
     `المتجر: ${storeLabel}`,
     `المبلغ: ${Number(amountSdg).toLocaleString()} ج.س`,
     `الطريقة: ${paymentMethod || 'bankak'}`,
-    `رقم العملية: ${paymentRef}`,
+    `رقم العملية: ${String(paymentRef || '').trim() || '— (غير مذكور، راجع الصورة)'}`,
     bankTransferSlipUrl ? `صورة الإشعار: ${bankTransferSlipUrl}` : 'صورة الإشعار: غير مرفقة',
     Array.isArray(settings.subscriptionNotifyPhones) && settings.subscriptionNotifyPhones.length
       ? `للاتصال عند التحقق: ${settings.subscriptionNotifyPhones.join(' · ')}`
