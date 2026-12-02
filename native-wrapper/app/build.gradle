@@ -3,7 +3,10 @@ apply plugin: 'com.android.application'
 // كل تطبيق يُبنى بمعاملات مختلفة عبر ملف خصائص: -PsanadProps=...
 def props = new Properties()
 def propsPath = project.findProperty("sanadProps")
-if (propsPath) { file(propsPath).withInputStream { props.load(it) } }
+if (propsPath) {
+    // Properties.load(InputStream) يفترض ISO-8859-1 فيُفسد العربية (سبب اسم التطبيق المشوّه)
+    file(propsPath).withInputStream { props.load(new java.io.InputStreamReader(it, "UTF-8")) }
+}
 def cfg = { String k, String fallback -> (props.getProperty(k) ?: project.findProperty(k) ?: fallback) }
 
 android {
@@ -47,7 +50,8 @@ android {
 
     applicationVariants.all { v ->
         v.outputs.all { o ->
-            o.outputFileName = "sanad-${cfg("appKey", "wrapper")}-${cfg("versionName", "1.0.0")}-${o.versionCode}.apk"
+            // اسم ثابت لكل إصدار: يمنع التباس الملفات القديمة/الجديدة عند المستخدم
+            o.outputFileName = "sanad-${cfg('appKey', 'wrapper')}-${cfg('versionName', '1.0.0')}-vc${o.versionCode}.apk"
         }
     }
 }

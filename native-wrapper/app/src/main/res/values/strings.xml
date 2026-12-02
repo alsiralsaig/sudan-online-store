@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">إدارة السند</string>
+    <!-- يُستبدل تلقائياً عند البناء بـ resValue app_name من ملف sanad.props -->
+    <string name="app_name">سند</string>
 </resources>

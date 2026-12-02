@@ -18,7 +18,7 @@ build_one() { # $1=appKey $2=appId $3=appQuery $4=label $5=theme $6=uaTag
   cat > "$props" <<EOF
 appId=$id
 appKey=$key
-versionCode=4
+versionCode=6
 versionName=1.5.0
 host=sudan-online-store-eta.vercel.app
 startUrl=https://sudan-online-store-eta.vercel.app/?app=$query
@@ -27,13 +27,15 @@ uaTag=$ua
 label=$label
 EOF
   ./gradlew assembleRelease -PsanadProps="$props" --no-daemon --console=plain -q -Dorg.gradle.jvmargs="-Xmx760m -XX:MaxMetaspaceSize=300m"
-  local src=$(ls -t app/build/outputs/apk/release/*.apk | head -1)
+  local src=app/build/outputs/apk/release/sanad-$key-1.5.0-vc6.apk
+  [ -f "$src" ] || src=$(ls -t app/build/outputs/apk/release/*.apk | head -1)
   local dst="$OUT/sanad-$key-1.5.0-$id.apk"
   cp "$src" "$dst"
   local pass=$(grep -oP 'password:\s*\K\S+' /home/user/sanad-signing-keys/$key/signing-key-info.txt | head -1)
   $BT/zipalign -p -f 4 "$dst" "$dst.aligned"
   $BT/apksigner sign --ks /home/user/sanad-signing-keys/$key/signing.keystore --ks-pass "pass:$pass" --key-pass "pass:$pass" --ks-key-alias sanad --out "$dst" "$dst.aligned"
   rm -f "$dst.aligned"
+  rm -f "$dst.idsig"
   echo "OK $dst"
 }
 
