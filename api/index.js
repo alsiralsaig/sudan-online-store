@@ -8271,6 +8271,10 @@ apiRouter.put("/tenants/current", merchantAuthMiddleware, (req, res) => {
   }
   if (settings) {
     const nextSettings = { ...settings };
+    if (typeof nextSettings.bankakAccount === "string") {
+      nextSettings.bankakAccountSetBy = "merchant";
+      nextSettings.bankakAccountSetAt = (/* @__PURE__ */ new Date()).toISOString();
+    }
     if (nextSettings.bankakPhone !== void 0 && nextSettings.bankakPhone !== "") {
       nextSettings.bankakPhone = normalizeSudanPhone(String(nextSettings.bankakPhone)) || "";
     }
@@ -11584,11 +11588,15 @@ var pruneDemoTenantBankak = () => {
   const schema = db.getSchema();
   let cleared = 0;
   for (const t of schema.tenants || []) {
+    if (t?.settings?.bankakAccountSetBy === "merchant") continue;
     const acc = String(t?.settings?.bankakAccount || "");
     const phone = String(t?.settings?.bankakPhone || "");
     if (DEMO_BANKAK_ACCOUNTS.has(acc) || DEMO_BANKAK_ACCOUNTS.has(phone)) {
       t.settings.bankakAccount = "";
-      if (DEMO_BANKAK_ACCOUNTS.has(String(t.settings.bankakAccountName || ""))) t.settings.bankakAccountName = "";
+      const demoName = String(t.settings.bankakAccountName || "");
+      if (DEMO_BANKAK_ACCOUNTS.has(demoName) || demoName === "\u0628\u0648\u062A\u064A\u0643 \u0627\u0644\u0646\u064A\u0644") {
+        t.settings.bankakAccountName = "";
+      }
       cleared += 1;
     }
     if (DEMO_BANKAK_PHONES.has(phone)) {

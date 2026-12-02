@@ -949,6 +949,14 @@ apiRouter.put('/tenants/current', merchantAuthMiddleware, (req, res) => {
   if (settings) {
     /* أرقام واتساب/البنك الخاصة بالمتجر تُنظَّف بنفس المنطق */
     const nextSettings = { ...settings };
+    /*
+     * ختم ملكية رقم الحساب: بعد أن يكتبه التاجر بنفسه، لا يمسحه أي تنظيف
+     * تلقائي للأرقام التجريبية — لأن القائمة تحتوي أرقاماً قد تكون حقيقية.
+     */
+    if (typeof (nextSettings as any).bankakAccount === 'string') {
+      (nextSettings as any).bankakAccountSetBy = 'merchant';
+      (nextSettings as any).bankakAccountSetAt = new Date().toISOString();
+    }
     if (nextSettings.bankakPhone !== undefined && nextSettings.bankakPhone !== '') {
       nextSettings.bankakPhone = normalizeSudanPhone(String(nextSettings.bankakPhone)) || '';
     }
@@ -4978,11 +4986,22 @@ const pruneDemoTenantBankak = () => {
    */
   let cleared = 0;
   for (const t of schema.tenants || []) {
+    /*
+     * حماية مهمة: قد يكون رقم من قائمة «التجريبي» هو **حساب التاجر الحقيقي**
+     * (أرقام بنكك في السودان ٧ خانات، و3109844 رقم واقعي). فإذا كتب التاجر
+     * الرقم بنفسه (عليه علامة bankakAccountSetBy='merchant') لا نمسّه أبداً —
+     * وإلا محا النظام حسابه الحقيقي مرة كل ٣٠ ثانية.
+     */
+    if (t?.settings?.bankakAccountSetBy === 'merchant') continue;
     const acc = String(t?.settings?.bankakAccount || '');
     const phone = String(t?.settings?.bankakPhone || '');
     if (DEMO_BANKAK_ACCOUNTS.has(acc) || DEMO_BANKAK_ACCOUNTS.has(phone)) {
       t.settings.bankakAccount = '';
-      if (DEMO_BANKAK_ACCOUNTS.has(String(t.settings.bankakAccountName || ''))) t.settings.bankakAccountName = '';
+      /* الاسم يُمسح فقط إذا كان اسم متجر العرض نفسه، وليس اسم التاجر */
+      const demoName = String(t.settings.bankakAccountName || '');
+      if (DEMO_BANKAK_ACCOUNTS.has(demoName) || demoName === 'بوتيك النيل') {
+        t.settings.bankakAccountName = '';
+      }
       cleared += 1;
     }
     if (DEMO_BANKAK_PHONES.has(phone)) {
