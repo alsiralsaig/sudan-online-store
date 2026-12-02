@@ -9692,6 +9692,12 @@ apiRouter.post("/pos/sales", merchantAuthMiddleware, async (req, res) => {
         splitDetails,
         multiCurrency: req.body.multiCurrency || void 0,
         paymentReference,
+        /*
+         * صورة إشعار التحويل البنكي (اختيارية): تُحفظ مع البيع كمستند.
+         * تُرفع أولاً عبر /pos/upload-slip فتصبح ملفاً خاصاً برقم، وهنا
+         * نخزّن رابطه فقط — لا الصورة نفسها داخل صف البيع.
+         */
+        paymentSlipUrl: typeof req.body.paymentSlipUrl === "string" ? req.body.paymentSlipUrl : void 0,
         status: "completed",
         cashierId: authReq.actorId,
         cashierName: authReq.actorName,
@@ -12465,6 +12471,50 @@ apiRouter.post("/media/complete", async (req, res) => {
     }
     console.error("[media] complete failed:", err);
     res.status(500).json({ error: "UPLOAD_FAILED", message: "\u062A\u0639\u0630\u0631 \u062A\u062C\u0645\u064A\u0639 \u0627\u0644\u0645\u0644\u0641\u060C \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+  }
+});
+apiRouter.get("/pos/sales/:saleId/slip", async (req, res) => {
+  try {
+    let tenantId = null;
+    try {
+      await new Promise((resolve, reject2) => {
+        merchantAuthMiddleware(req, res, (err) => err ? reject2(err) : resolve());
+      });
+      tenantId = req.tenantId;
+    } catch {
+      tenantId = null;
+    }
+    if (res.headersSent) return;
+    if (!tenantId) {
+      let adminOk = false;
+      try {
+        await new Promise((resolve, reject2) => {
+          adminAuthMiddleware(req, res, (err) => err ? reject2(err) : resolve());
+        });
+        adminOk = true;
+      } catch {
+        adminOk = false;
+      }
+      if (res.headersSent) return;
+      if (!adminOk) return res.status(403).json({ error: "FORBIDDEN", message: "\u0647\u0630\u0627 \u0627\u0644\u0625\u0634\u0639\u0627\u0631 \u0645\u062A\u0627\u062D \u0644\u0644\u062A\u0627\u062C\u0631 \u0635\u0627\u062D\u0628\u0647 \u0623\u0648 \u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0646\u0635\u0629." });
+    }
+    const sale = db.getSchema().sales.find(
+      (s) => s.id === req.params.saleId && (tenantId ? s.tenantId === tenantId : true)
+    );
+    if (!sale) return res.status(404).json({ error: "NOT_FOUND", message: "\u0627\u0644\u0641\u0627\u062A\u0648\u0631\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062C\u0631." });
+    const slipUrl = String(sale.paymentSlipUrl || "");
+    const idMatch = slipUrl.match(/\/api\/media\/([A-Za-z0-9_-]+)/);
+    if (!idMatch) return res.status(404).json({ error: "NO_SLIP", message: "\u0647\u0630\u0647 \u0627\u0644\u0641\u0627\u062A\u0648\u0631\u0629 \u0628\u0644\u0627 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631." });
+    const media = await getMedia(idMatch[1]);
+    if (!media) return res.status(404).json({ error: "NOT_FOUND", message: "\u0627\u0644\u0635\u0648\u0631\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629." });
+    if (media.url) return res.redirect(302, media.url);
+    if (media.url) return res.redirect(302, media.url);
+    res.setHeader("Content-Type", media.mime || "image/jpeg");
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    return res.send(media.data);
+  } catch (err) {
+    console.error("[pos] slip read failed:", err);
+    res.status(500).json({ error: "READ_FAILED" });
   }
 });
 apiRouter.get("/media/:id", async (req, res) => {

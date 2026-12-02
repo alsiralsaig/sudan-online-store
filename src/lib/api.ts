@@ -1115,6 +1115,19 @@ class ApiClient {
     return this.request('/subscriptions/current');
   }
 
+  /**
+   * رفع صورة إشعار تحويل البيع (بنكك/تحويل بنكي) من الكاشير.
+   * ------------------------------------------------------------------
+   * الملف **خاص**: لا يُقرأ إلا لإدارة/التاجر صاحب البيع، لكنه يُرسل
+   * مرفقاً إلى تلجرام كي تراه الإدارة لحظة وصول التحويل.
+   */
+  public async uploadSaleSlip(dataUrl: string): Promise<{ success: boolean; url: string; id?: string }> {
+    return this.request('/pos/upload-slip', {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl }),
+    });
+  }
+
   /** رفع صورة إشعار التحويل (مسار مخصص للتاجر). */
   public async uploadSubscriptionSlip(dataUrl: string): Promise<{ success: boolean; url: string }> {
     return this.request('/subscriptions/upload-slip', {

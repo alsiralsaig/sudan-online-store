@@ -382,6 +382,8 @@ export interface Sale {
   };
   multiCurrency?: MultiCurrencyPayment;
   paymentReference?: string; // e.g. Bankak transaction reference
+  /** صورة إشعار التحويل (بنكك/بنكي) — خاصة: لا تُقرأ إلا للتاجر صاحب البيع والإدارة */
+  paymentSlipUrl?: string;
   status: 'completed' | 'refunded' | 'partially_refunded';
   refundedAmountSdg?: number;
   cashierId: string;

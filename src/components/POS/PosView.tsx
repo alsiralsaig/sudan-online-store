@@ -66,6 +66,8 @@ import { CameraBarcodeScanner } from './CameraBarcodeScanner.tsx';
 import { CopyBarcodeButton } from '../Common/CopyBarcodeButton.tsx';
 import { findByBarcodeOrSku, looksLikeBarcode, pastedBarcode, productMatchesSearch } from '../../lib/barcodeMatch.ts';
 import { PosPrinterModal } from './PosPrinterModal.tsx';
+import { LiveCameraSheet } from '../Common/LiveCameraSheet.tsx';
+import { compressProductImage } from '../../lib/uploadProductMedia.ts';
 import { PosCustomerModal } from './PosCustomerModal.tsx';
 import { VoiceSaleAssistant } from './VoiceSaleAssistant.tsx';
 import {
@@ -205,6 +207,15 @@ export const PosView: React.FC<PosViewProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bankak' | 'fawry' | 'syberpay' | 'split'>('cash');
   const [cashReceived, setCashReceived] = useState<string>('');
   const [paymentReference, setPaymentReference] = useState('');
+  /*
+   * صورة إشعار التحويل البنكي — مستند الفاتورة.
+   * كانت الشاشة تحفظ «رقم العملية» نصاً فقط؛ والحقيقة أن الإشعار المصوّر
+   * هو المستند الذي يُعتمد عليه (نفس قاعدة اشتراكات المتاجر).
+   */
+  const [paymentSlip, setPaymentSlip] = useState<{ url: string; preview: string } | null>(null);
+  const [slipCameraOpen, setSlipCameraOpen] = useState(false);
+  const [slipUploading, setSlipUploading] = useState(false);
+  const [slipError, setSlipError] = useState('');
   const [splitCash, setSplitCash] = useState<number>(0);
   const [splitBankak, setSplitBankak] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -781,6 +792,26 @@ export const PosView: React.FC<PosViewProps> = ({
     } finally { setIsSubmitting(false); }
   });
 
+  /**
+   * التقاط صورة إشعار التحويل بالكاميرا ثم رفعها.
+   * الصورة تُرفع فوراً (ملف خاص) ويُخزَّن رابطها مع الفاتورة عند الحفظ.
+   */
+  const handleSlipCapture = useCallback(async (file: File) => {
+    setSlipCameraOpen(false);
+    setSlipError('');
+    setSlipUploading(true);
+    try {
+      const dataUrl = await compressProductImage(file);
+      const res = await api.uploadSaleSlip(dataUrl);
+      if (!res?.url) throw new Error('لم يصل رابط الصورة من الخادم.');
+      setPaymentSlip({ url: res.url, preview: dataUrl });
+    } catch (err: any) {
+      setSlipError(err?.message || 'تعذّر رفع صورة الإشعار. حاول مرة أخرى.');
+    } finally {
+      setSlipUploading(false);
+    }
+  }, []);
+
   // Submit Sale
   const handleFinalizeSale = () => saleSubmission.current.run(async () => {
     if (!currentBranch || !activeShift) return;
@@ -854,6 +885,8 @@ export const PosView: React.FC<PosViewProps> = ({
         pricesIncludeVat: isPricesIncludeVat,
         paymentMethod,
         paymentReference: paymentMethod === 'bankak' ? paymentReference : undefined,
+        /* صورة إشعار التحويل — تُحفظ مع الفاتورة كمستند الاعتماد */
+        paymentSlipUrl: paymentSlip?.url,
         splitDetails:
           paymentMethod === 'split'
             ? {
@@ -1723,6 +1756,49 @@ export const PosView: React.FC<PosViewProps> = ({
                   })}
                 </div>
 
+                {/*
+                  المبلغ المطلوب بالعملات الأخرى — طلب المالك: «إضافة المبلغ
+                  بالعملات المختلفة». الفاتورة 86,250 ج.س مثلاً = 6.99 دولار
+                  بسعر السوق اليوم. كان التاجر يحسبها ذهنياً أو بآلة حاسبة،
+                  أو ينتظر الزبون ليقول له المبلغ.
+                  الضغط على أي سطر يختار تلك العملة للتحصيل مباشرة.
+                */}
+                {grandTotal > 0 && (
+                  <div className="p-2 bg-white rounded-lg border border-slate-200">
+                    <p className="text-[10px] font-bold text-slate-500 mb-1.5 text-right">
+                      المبلغ المطلوب بعملات أخرى (بسعر السوق اليوم):
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
+                      {(['USD', 'SAR', 'AED', 'EUR', 'EGP', 'TRY'] as const).map((code) => {
+                        const rate = marketRateFor(marketRates, code, 'sell');
+                        if (!rate || !Number.isFinite(rate)) return null;
+                        const label = code === 'USD' ? 'دولار' : code === 'SAR' ? 'ريال' : code === 'AED' ? 'درهم'
+                          : code === 'EUR' ? 'يورو' : code === 'EGP' ? 'مصري' : 'ليرة';
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => handleCurrencySelect(code)}
+                            className={`flex items-center justify-between gap-1 px-2 py-1 rounded-md text-[11px] border transition-colors ${
+                              selectedCurrency === code
+                                ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-bold'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span className="font-mono font-bold" dir="ltr">
+                              {(grandTotal / rate).toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                            </span>
+                            <span className="text-[10px]">{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[9px] text-slate-400 mt-1 text-right">
+                      اضغط أي عملة لتحصيل الفاتورة بها · الأسعار حيّة من المصدر
+                    </p>
+                  </div>
+                )}
+
                 {/* سطر المصدر: سعر اليوم + رابط جدول أخبار السودان + تحديث فوري */}
                 <RateSourceLine
                   meta={marketRates.meta}
@@ -1899,6 +1975,68 @@ export const PosView: React.FC<PosViewProps> = ({
                       className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                     />
                   </div>
+
+                  {/*
+                    صورة إشعار التحويل — مستند الفاتورة.
+                    كانت ناقصة: الشاشة تقبض تحويلاً بنكياً بلا أي مستند.
+                    الكاميرا تُفتح مباشرة (لا منتقي ملفات) كما طلبت.
+                  */}
+                  <div className="pt-2 border-t border-red-100">
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      صورة إشعار التحويل (مستند الفاتورة)
+                    </label>
+                    <p className="text-[11px] text-slate-500 mb-2 leading-relaxed">
+                      صوّر إشعار التحويل من تطبيق بنكك. الصورة تُحفظ مع الفاتورة وتصل للإدارة،
+                      وهي المستند المعتمد — رقم العملية وحده لا يكفي.
+                    </p>
+
+                    {paymentSlip ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                          <img
+                            src={paymentSlip.preview}
+                            alt="إشعار التحويل"
+                            className="h-20 w-20 object-cover rounded-lg border border-emerald-300"
+                          />
+                          <div className="flex-1 space-y-1">
+                            <p className="text-[11px] font-bold text-emerald-700">✓ صورة الإشعار مرفقة</p>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSlipCameraOpen(true)}
+                                className="px-2 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md border border-slate-300"
+                              >
+                                إعادة التصوير
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPaymentSlip(null)}
+                                className="px-2 py-1 text-[11px] font-semibold text-red-600 hover:text-red-700"
+                              >
+                                أزيل الصورة
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={slipUploading}
+                        onClick={() => setSlipCameraOpen(true)}
+                        className="w-full py-2.5 rounded-lg border-2 border-dashed border-red-300 bg-white hover:bg-red-50 disabled:opacity-60 text-red-800 font-bold text-xs flex items-center justify-center gap-2"
+                      >
+                        <Camera className="w-4 h-4" />
+                        {slipUploading ? 'جارٍ رفع الصورة...' : 'تصوير إشعار التحويل بالكاميرا'}
+                      </button>
+                    )}
+
+                    {slipError && (
+                      <p className="mt-2 text-[11px] text-red-700 bg-red-100 border border-red-200 rounded-md p-2">
+                        {slipError}
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1938,6 +2076,15 @@ export const PosView: React.FC<PosViewProps> = ({
       {/* =========================================================================
           PRINTABLE THERMAL RECEIPT MODAL (Customized Header & Footer & Multi-Currency)
           ========================================================================= */}
+      {/* كاميرا تصوير إشعار التحويل — كاميرا مباشرة لا منتقي ملفات */}
+      {slipCameraOpen && (
+        <LiveCameraSheet
+          title="تصوير إشعار التحويل"
+          onClose={() => setSlipCameraOpen(false)}
+          onCapture={(file) => void handleSlipCapture(file)}
+        />
+      )}
+
       {completedSale && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div

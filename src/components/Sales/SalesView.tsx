@@ -26,7 +26,7 @@ import {
   Clock,
 } from 'lucide-react';
 import type { Sale, Branch, ReturnRecord } from '../../types/index.ts';
-import { api } from '../../lib/api.ts';
+import { api, apiUrl } from '../../lib/api.ts';
 import { generateZatcaTlvBase64Safe, generateQrSvg } from '../../lib/zatcaQr.ts';
 import { allocateRefund, previouslyReturnedMap, legacyRefundableLines } from '../../lib/invoiceMath.ts';
 import { getThermalReceiptSettings } from '../../lib/printerSettings.ts';
@@ -503,6 +503,18 @@ export const SalesView: React.FC<SalesViewProps> = ({
                           <span className="text-red-700 font-medium flex items-center gap-1">
                             <Smartphone className="w-3.5 h-3.5 text-red-600" />
                             <span>بنكك</span>
+                            {/* مستند التحويل: رابط يفتح صورة الإشعار (لصاحب المتجر فقط) */}
+                            {(sale as any).paymentSlipUrl && (
+                              <a
+                                href={apiUrl(`/pos/sales/${sale.id}/slip`)}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-[10px] font-bold text-red-700 underline hover:text-red-900"
+                              >
+                                الإشعار
+                              </a>
+                            )}
                           </span>
                         )}
                         {sale.paymentMethod === 'fawry' && (

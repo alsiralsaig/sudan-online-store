@@ -2861,6 +2861,12 @@ apiRouter.post('/pos/sales', merchantAuthMiddleware, async (req, res) => {
         splitDetails,
         multiCurrency: req.body.multiCurrency || undefined,
         paymentReference,
+        /*
+         * صورة إشعار التحويل البنكي (اختيارية): تُحفظ مع البيع كمستند.
+         * تُرفع أولاً عبر /pos/upload-slip فتصبح ملفاً خاصاً برقم، وهنا
+         * نخزّن رابطه فقط — لا الصورة نفسها داخل صف البيع.
+         */
+        paymentSlipUrl: typeof req.body.paymentSlipUrl === 'string' ? req.body.paymentSlipUrl : undefined,
         status: 'completed',
         cashierId: authReq.actorId,
         cashierName: authReq.actorName,
@@ -6357,6 +6363,63 @@ apiRouter.post('/media/complete', async (req, res) => {
  * the clip never starts. Safari/iOS refuses outright.
  * The range maths lives in `buildMediaResponse` so it can be unit-tested.
  */
+/**
+ * قراءة صورة إشعار تحويل **بيع** بصلاحية التاجر.
+ * -------------------------------------------------------------------------
+ * الملف مخزّن `private` فلا يمر عبر `/media/:id` لغير الإدارة. لكن التاجر
+ * (وصاحب البيع) يجب أن يراجع إشعاره هو. القاعدة هنا: تُقرأ الصورة فقط إذا
+ * كانت مربوطة ببيع يخص المتجر المسجّل دخوله — لا يوجد مفتاح عام يتيح
+ * قراءة إشعارات متجر آخر.
+ */
+apiRouter.get('/pos/sales/:saleId/slip', async (req, res) => {
+  try {
+    /*
+     * صلاحية مزدوجة: الإدارة تراجع أي إشعار، والتاجر يرى إشعارات متجره فقط.
+     * (شاشة الإدارة تُفتح أحياناً من داخل تطبيق التاجر، فلا نُخرجها 401.)
+     */
+    let tenantId: string | null = null;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        merchantAuthMiddleware(req as any, res as any, (err?: unknown) => (err ? reject(err) : resolve()));
+      });
+      tenantId = (req as unknown as AuthenticatedRequest).tenantId;
+    } catch {
+      tenantId = null;
+    }
+    if (res.headersSent) return;
+    if (!tenantId) {
+      let adminOk = false;
+      try {
+        await new Promise<void>((resolve, reject) => {
+          adminAuthMiddleware(req as any, res as any, (err?: unknown) => (err ? reject(err) : resolve()));
+        });
+        adminOk = true;
+      } catch {
+        adminOk = false;
+      }
+      if (res.headersSent) return;
+      if (!adminOk) return res.status(403).json({ error: 'FORBIDDEN', message: 'هذا الإشعار متاح للتاجر صاحبه أو لإدارة المنصة.' });
+    }
+    const sale = db.getSchema().sales.find(
+      (s) => s.id === req.params.saleId && (tenantId ? s.tenantId === tenantId : true)
+    );
+    if (!sale) return res.status(404).json({ error: 'NOT_FOUND', message: 'الفاتورة غير موجودة في هذا المتجر.' });
+    const slipUrl = String((sale as any).paymentSlipUrl || '');
+    const idMatch = slipUrl.match(/\/api\/media\/([A-Za-z0-9_-]+)/);
+    if (!idMatch) return res.status(404).json({ error: 'NO_SLIP', message: 'هذه الفاتورة بلا صورة إشعار.' });
+    const media = await getMedia(idMatch[1]);
+    if (!media) return res.status(404).json({ error: 'NOT_FOUND', message: 'الصورة غير موجودة.' });
+    if (media.url) return res.redirect(302, media.url);
+    if (media.url) return res.redirect(302, media.url);
+    res.setHeader('Content-Type', media.mime || 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    return res.send(media.data);
+  } catch (err) {
+    console.error('[pos] slip read failed:', err);
+    res.status(500).json({ error: 'READ_FAILED' });
+  }
+});
+
 apiRouter.get('/media/:id', async (req, res) => {
   try {
     const media = await getMedia(req.params.id);
