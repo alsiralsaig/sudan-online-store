@@ -19,6 +19,7 @@ import {
   savePosPrinterSettings,
   executePosPrint,
 } from '../../lib/printerSettings.ts';
+import { toastError, toastSuccess, toastInfo, toastWarn } from '../../lib/toast.ts';
 
 interface PosPrinterModalProps {
   isOpen: boolean;
@@ -59,7 +60,7 @@ export const PosPrinterModal: React.FC<PosPrinterModalProps> = ({ isOpen, onClos
 
   const pairBluetooth = async () => {
     if (!('bluetooth' in navigator)) {
-      alert('خاصية Web Bluetooth غير مدعومة في هذا المتصفح. استخدم متصفح Chrome أو Edge على Android/PC.');
+      toastError('خاصية Web Bluetooth غير مدعومة في هذا المتصفح. استخدم متصفح Chrome أو Edge على Android/PC.');
       return;
     }
     try {

@@ -22,6 +22,7 @@ import { api } from '../../lib/api.ts';
 import { ProductImage } from '../Common/ProductImage.tsx';
 import { ProductQuickView } from './ProductQuickView.tsx';
 import { PriceWithDiscount } from '../Common/PriceWithDiscount.tsx';
+import { toastError, toastSuccess, toastInfo, toastWarn } from '../../lib/toast.ts';
 
 interface StorefrontViewProps {
   tenant: Tenant | null;
@@ -142,7 +143,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       await api.updateStoreOrderStatus(orderId, status);
       loadOrders();
     } catch (err) {
-      alert('فشل تحديث حالة الطلب');
+      toastError('فشل تحديث حالة الطلب: ' + ((err as any)?.message || 'سبب غير معروف'));
     }
   };
 

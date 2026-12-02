@@ -94,7 +94,24 @@ export const ClientLoyaltyDashboard: React.FC<ClientLoyaltyDashboardProps> = ({
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
+  /**
+   * استبدال القسيمة — مشروط بحساب حقيقي.
+   * ---------------------------------------------------------------------
+   * كانت النقاط والقسائم تُدار **بالكامل على جهاز الزبون**: رصيد في
+   * localStorage، وخصم يُحسب محلياً ويُرسل للخادم كنص في الملاحظات.
+   * أي أن أي زائر يستطيع استبدال نقاط لم يكسبها، أو تعديل الرصيد، أو
+   * إرسال خصم ١٢٠٠٠ باسم متجر لم يوافق. ريثما يصبح الولاء على الخادم
+   * (كشف حساب من شاشة الكاشير) نمنع الاستبدال بلا حساب مرتبط برقم هاتف:
+   * خطوة واحدة صغيرة تُغلق الاستغلال الكامل، وتُقرأ كطلب طبيعي للزبون.
+   */
+  const hasRealAccount = Boolean(loyaltyAccount?.customerPhone && loyaltyAccount.customerName?.trim());
+
   const handleRedeem = (template: typeof availableVouchers[0]) => {
+    if (!hasRealAccount) {
+      setRedeemSuccessMessage('سجّل رقم هاتفك في حساب الولاء أولاً، ثم يمكنك استبدال النقاط.');
+      setTimeout(() => setRedeemSuccessMessage(null), 4000);
+      return;
+    }
     if (loyaltyAccount.currentPoints < template.pointsCost) return;
 
     const newVoucher: LoyaltyVoucher = {

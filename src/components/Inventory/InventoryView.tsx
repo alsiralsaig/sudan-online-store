@@ -48,6 +48,7 @@ import { ProductDetailsModal } from './ProductDetailsModal.tsx';
 import { ProductImagePicker } from '../Common/ProductImagePicker.tsx';
 import { looksLikeBarcode, normalizeBarcode, pastedBarcode, productMatchesSearch } from '../../lib/barcodeMatch.ts';
 import { uploadProductImage, uploadProductVideo, PRODUCT_VIDEO_MAX_SECONDS } from '../../lib/uploadProductMedia.ts';
+import { toastError, toastSuccess, toastInfo, toastWarn } from '../../lib/toast.ts';
 
 interface InventoryViewProps {
   products: Product[];
@@ -451,7 +452,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       </body></html>`;
     const w = window.open('', '_blank');
     if (!w) {
-      alert('المتصفح منع فتح نافذة الطباعة — اسمح بالنوافذ المنبثقة ثم أعد المحاولة.');
+      toastWarn('المتصفح منع فتح نافذة الطباعة — اسمح بالنوافذ المنبثقة ثم أعد المحاولة.');
       return;
     }
     w.document.open();

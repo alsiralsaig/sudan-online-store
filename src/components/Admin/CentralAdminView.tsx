@@ -35,6 +35,7 @@ import { MarketAuctionsAdminView } from './MarketAuctionsAdminView.tsx';
 import { TenantApplicationsAdminView } from './TenantApplicationsAdminView.tsx';
 import { MarketBannersAdminView } from './MarketBannersAdminView.tsx';
 import { NotificationBell } from '../Common/NotificationBell.tsx';
+import { toastError, toastSuccess, toastInfo, toastWarn } from '../../lib/toast.ts';
 
 export const CentralAdminView: React.FC = () => {
   /* التبويب الافتراضي: قنوات التنبيه — أول ما يفتح المالك لوحة الإدارة
@@ -153,7 +154,7 @@ export const CentralAdminView: React.FC = () => {
       if (!res.count) alert(res.message);
       loadAll();
     } catch (e: any) {
-      alert('تعذّر الإصلاح: ' + (e.message || ''));
+      toastError('تعذّر الإصلاح: ' + (e.message || ''));
     }
   };
 
@@ -164,7 +165,7 @@ export const CentralAdminView: React.FC = () => {
       setCodeFor({ tenantId, name, code: res.code });
       loadAll();
     } catch (e: any) {
-      alert('فشل توليد الرمز: ' + (e.message || ''));
+      toastError('فشل توليد الرمز: ' + (e.message || ''));
     }
   };
 
@@ -182,7 +183,7 @@ export const CentralAdminView: React.FC = () => {
       await api.setTenantStatus(tenantId, nextStatus, reason || undefined);
       loadAll();
     } catch (err) {
-      alert('فشل تعديل حالة المنشأة');
+      toastError('فشل تعديل حالة المنشأة: ' + ((err as any)?.message || 'سبب غير معروف'));
     }
   };
 
@@ -198,7 +199,7 @@ export const CentralAdminView: React.FC = () => {
       setReviewNote('');
       loadAll();
     } catch (err) {
-      alert('فشل حفظ قرار المراجعة');
+      toastError('فشل حفظ قرار المراجعة: ' + ((err as any)?.message || 'سبب غير معروف'));
     } finally {
       setIsSubmitting(false);
     }
@@ -329,7 +330,7 @@ export const CentralAdminView: React.FC = () => {
                 if (!res.count) alert(res.message);
                 loadAll();
               } catch (e: any) {
-                alert('تعذّر التحويل: ' + (e.message || ''));
+                toastError('تعذّر التحويل: ' + (e.message || ''));
               }
             }}
             className="rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-black text-white"
@@ -436,7 +437,7 @@ export const CentralAdminView: React.FC = () => {
                             await api.setTenantSegment(t.id, undefined, undefined, value);
                             loadAll();
                           } catch (err: any) {
-                            alert('تعذّر حفظ نوع النشاط: ' + (err.message || ''));
+                            toastError('تعذّر حفظ نوع النشاط: ' + (err.message || ''));
                           }
                         }}
                         className="mt-1 w-36 rounded-lg border border-slate-300 px-1.5 py-0.5 text-[10.5px] text-slate-700"
@@ -461,7 +462,7 @@ export const CentralAdminView: React.FC = () => {
                               await api.setTenantSegment(t.id, value as any, undefined);
                               loadAll();
                             } catch (err: any) {
-                              alert('تعذّر تعديل النوع: ' + (err.message || ''));
+                              toastError('تعذّر تعديل النوع: ' + (err.message || ''));
                             }
                           }}
                           className={`rounded-lg border px-1.5 py-0.5 text-[10.5px] font-bold ${
@@ -481,7 +482,7 @@ export const CentralAdminView: React.FC = () => {
                               await api.setTenantSegment(t.id, undefined, !t.isVip);
                               loadAll();
                             } catch (err: any) {
-                              alert('تعذّر تعديل VIP: ' + (err.message || ''));
+                              toastError('تعذّر تعديل VIP: ' + (err.message || ''));
                             }
                           }}
                           className={`rounded-lg px-1.5 py-0.5 text-[10.5px] font-black ${
@@ -821,7 +822,7 @@ export const CentralAdminView: React.FC = () => {
             await navigator.clipboard.writeText(text);
             alert(label);
           } catch {
-            alert('تعذّر النسخ — حدّد النص وانسخه يدوياً.');
+            toastError('تعذّر النسخ — حدّد النص وانسخه يدوياً.');
           }
         };
         return (

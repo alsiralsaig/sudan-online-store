@@ -183,35 +183,22 @@ export const ClientCartDrawer: React.FC<ClientCartDrawerProps> = ({
         if (onApplyVoucher) onApplyVoucher(null);
       }
     } catch (err: any) {
+      /*
+       * فشل الطلب → **خطأ صريح**، لا طلب وهمي.
+       * ------------------------------------------------------------------
+       * كان هنا «fallback» يُنشئ طلباً محلياً برقم مخترع (`ORD-2026-123`)
+       * وحالة «مدفوع»، ويُفرغ السلة ويُظهر شاشة تأكيد للزبون. والطلب لا
+       * يصل المتجر إطلاقاً — فالزبون يحمل تأكيداً بطلب لا وجود له،
+       * والتاجر لا يعلم، والمال إن حُوّل يضيع بلا مرجع. أسوأ عطل ممكن
+       * في متجر: وعدٌ لا يُنفَّذ.
+       * الصحيح: رسالة واضحة، والسلة تبقى كما هي حتى يُعيد المحاولة.
+       */
       console.error('Checkout error:', err);
-      // Fallback: create local confirmation order if offline
-      const mockOrder: StorefrontOrder = {
-        id: `ord_${Date.now()}`,
-        tenantId: tenant?.id || 't_main',
-        orderNumber: `ORD-2026-${Math.floor(100 + Math.random() * 900)}`,
-        customerName: form.customerName,
-        customerPhone: form.customerPhone,
-        deliveryMethod: form.deliveryMethod,
-        pickupBranchId: form.pickupBranchId,
-        deliveryAddress: form.deliveryAddress,
-        items: cart.map((c) => ({
-          productId: c.product.id,
-          productName: c.product.name,
-          quantity: c.quantity,
-          unitPriceSdg: c.product.sellingPriceSdg,
-          totalSdg: c.product.sellingPriceSdg * c.quantity,
-        })),
-        totalSdg: finalTotal,
-        status: 'new',
-        paymentStatus: form.paymentMethod === 'bankak' ? 'paid_bankak' : 'paid_on_delivery',
-        bankakRef: form.bankakRef,
-        notes: form.orderNotes,
-        createdAt: new Date().toISOString(),
-      };
-      setConfirmedOrder(mockOrder);
-      onOrderCompleted(mockOrder);
-      onClearCart();
-      if (onApplyVoucher) onApplyVoucher(null);
+      setErrorMessage(
+        (err?.message && /انترنت|شبكة|network|fetch/i.test(String(err.message)))
+          ? 'تعذّر إرسال الطلب — تحقق من الاتصال ثم أعد المحاولة. سلتك محفوظة كما هي.'
+          : 'لم يصل طلبك إلى المتجر. لم يُخصم منك شيء — أعد المحاولة، ولو استمر الخطأ تواصل مع المتجر.'
+      );
     } finally {
       setIsSubmitting(false);
     }

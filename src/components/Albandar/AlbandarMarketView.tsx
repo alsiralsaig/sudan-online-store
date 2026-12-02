@@ -31,6 +31,7 @@ import {
 import type { AlbandarListing, AlbandarShowroom, Product, Tenant, Branch } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
 import { toWaDigits, waHref } from '../../lib/contact.ts';
+import { toastError, toastSuccess, toastInfo, toastWarn } from '../../lib/toast.ts';
 
 interface AlbandarMarketViewProps {
   tenant: Tenant | null;
@@ -175,7 +176,7 @@ export const AlbandarMarketView: React.FC<AlbandarMarketViewProps> = ({
   const handleCreateAd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newPriceSdg || !newPhone) {
-      alert('يرجى ملء الحقول الأساسية: عنوان الإعلان، السعر، ورقم الهاتف');
+      toastWarn('يرجى ملء الحقول الأساسية: عنوان الإعلان، السعر، ورقم الهاتف');
       return;
     }
 
@@ -205,7 +206,7 @@ export const AlbandarMarketView: React.FC<AlbandarMarketViewProps> = ({
         setNewDescription('');
         setNewImageUrl('');
         loadMarketplaceData();
-        alert('تم نشر إعلانك بنجاح في سوق البندر!');
+        toastSuccess('تم نشر إعلانك بنجاح في سوق البندر!');
       }
     } catch (err: any) {
       alert(err.message || 'فشل نشر الإعلان');
@@ -232,7 +233,7 @@ export const AlbandarMarketView: React.FC<AlbandarMarketViewProps> = ({
         setIsPublishProductModalOpen(false);
         loadMarketplaceData();
         if (onRefreshProducts) onRefreshProducts();
-        alert(`تم نشر المنتج بنجاح في سوق البندر بمعرض متجرك «${tenant?.tradeName || tenant?.name}»!`);
+        toastSuccess(`تم نشر المنتج بنجاح في سوق البندر بمعرض متجرك «${tenant?.tradeName || tenant?.name}»!`);
       }
     } catch (err: any) {
       alert(err.message || 'فشل نشر المنتج إلى سوق البندر');
@@ -904,7 +905,7 @@ export const AlbandarMarketView: React.FC<AlbandarMarketViewProps> = ({
                       <button
                         onClick={() => {
                           if (!bankakSlipTxn.trim()) {
-                            alert('يرجى إدخال رقم المعاملة');
+                            toastWarn('يرجى إدخال رقم المعاملة');
                             return;
                           }
                           setPaymentSuccessNotice(

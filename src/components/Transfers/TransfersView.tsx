@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { BranchTransfer, Branch, Product } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
+import { toastError, toastSuccess, toastInfo, toastWarn } from '../../lib/toast.ts';
 
 interface TransfersViewProps {
   transfers: BranchTransfer[];
@@ -63,7 +64,7 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
   const handleCreateRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (sourceBranchId === targetBranchId) {
-      alert('لا يمكن اختيار نفس الفرع كمصدر ووجهة');
+      toastWarn('لا يمكن اختيار نفس الفرع كمصدر ووجهة');
       return;
     }
 

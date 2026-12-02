@@ -76,6 +76,7 @@ import {
   executePosPrint,
   resolveReceiptSettings,
 } from '../../lib/printerSettings.ts';
+import { toastError, toastSuccess, toastInfo, toastWarn } from '../../lib/toast.ts';
 
 interface PosViewProps {
   products: Product[];
@@ -748,7 +749,7 @@ export const PosView: React.FC<PosViewProps> = ({
   const handleProceedToPayment = () => {
     if (!cart.length) return;
     if (!activeShift) {
-      alert('لا توجد وردية مفتوحة للكاشير. يرجى فتح الوردية أولاً لتسجيل المبيعات.');
+      toastWarn('لا توجد وردية مفتوحة للكاشير. يرجى فتح الوردية أولاً لتسجيل المبيعات.');
       onOpenShiftModal();
       return;
     }
