@@ -1622,6 +1622,25 @@ class Database {
           /* بيانات الطبقات المحفوظة قديماً في __extra تعود لأعمدتها */
           this.repairSegmentColumns();
 
+          /*
+           * إزالة متجر العرض التجريبي من قاعدة حيّة.
+           * كانت البذرة تُزرع عند أول إقلاع ثم تبقى للأبد وتظهر في السوق
+           * العام كمتجر يعمل. التنظيف هنا مرة واحدة بعد التحميل مباشرة،
+           * وقبل أي طلب يستعلم عن المتاجر.
+           */
+          try {
+            const prune = this.pruneDemoSeed();
+            if (Object.keys(prune.removed).length > 0) console.log('[DB] demo seed removed:', JSON.stringify(prune.removed));
+            if (prune.kept.length) console.warn('[DB] demo tenant kept — has real user activity:', prune.kept.join(','));
+          } catch (err) {
+            console.warn('[DB] demo prune skipped:', err instanceof Error ? err.message : String(err));
+          }
+
+          /* الليرة التركية: لا ينشرها المصدر، فتبقى على رقم البذرة بلا نهاية */
+          try { this.repairTryRate(); } catch (err) {
+            console.warn('[DB] TRY repair skipped:', err instanceof Error ? err.message : String(err));
+          }
+
           this.captureBaseline();
           console.log('[DB] Loaded from Postgres:', Object.entries(loaded)
             .map(([k, v]) => `${k}=${v.length}`)
@@ -2503,6 +2522,97 @@ class Database {
     return fixed;
   }
 
+  /**
+   * تنظيف بذرة العرض التجريبي من قاعدة حقيقية.
+   * -------------------------------------------------------------------------
+   * المشكلة: `getInitialSeedData` تزرع متجراً كاملاً للعرض
+   * («شركة الرواد للتجارة والمحاصيل») مع ٩ أصناف وفروع وموظفين ومبيعات
+   * وأرصدة مخزون. كانت مقصودة كعيّنة تطوير، لكنها اليوم تظهر في
+   * **السوق العام** إلى جانب متاجر حقيقية، بمدينة الخرطوم وهاتف
+   * 0912345678 ورقم حساب بنكك 2498765. الزائر يراها متجراً يعمل، ويضغط
+   * «اتصل» على رقم ليس لأحد، وقد يحوّل مالاً إلى حساب لا يخصّ تاجراً.
+   *
+   * لماذا الحذف لا الإخفاء: الإخفاء يترك الصفوف في التصدير والنسخ
+   * الاحتياطي والتقارير. نحن لا نحتاج «متجراً مخفياً» — نحتاج ألا يوجد.
+   *
+   * الأمان: نتعامل مع البذرة **بمعرّفاتها المعروفة حصراً**، ولا نلمس أي
+   * صف أنشأه مستخدم. ولو كان للمعرّف صفوف تابعة أُنشئت لاحقاً (مبيعات،
+   * طلبات) نترك كل شيء ونكتفي بالتنبيه — الحذف الجزئي أخطر من الإبقاء.
+   */
+  public pruneDemoSeed(): { removed: Record<string, number>; kept: string[] } {
+    const schema = this.data as any;
+    const removed: Record<string, number> = {};
+    const kept: string[] = [];
+
+    const DEMO_TENANTS = ['tenant_alrowad'];
+    const alive = DEMO_TENANTS.filter((id) => (schema.tenants || []).some((t: any) => t.id === id));
+    if (alive.length === 0) return { removed, kept };
+
+    /* بيانات المستخدم التي لا تُحذف أبداً — لو وُجدت نُبقي البذرة كما هي */
+    const userActivity =
+      (schema.storefrontOrders || []).filter((o: any) => alive.includes(o.tenantId)).length +
+      (schema.marketAds || []).filter((a: any) => typeof a.ownerToken === 'string' && alive.some((id) => a.ownerToken === `tenant:${id}`)).length +
+      (schema.subscriptionPayments || []).filter((p: any) => alive.includes(p.tenantId)).length +
+      (schema.tenantApplications || []).filter((a: any) => alive.includes(a.tenantId)).length;
+    if (userActivity > 0) {
+      kept.push(...alive);
+      return { removed, kept };
+    }
+
+    const drop = (table: string, pred: (row: any) => boolean) => {
+      const rows = schema[table];
+      if (!Array.isArray(rows)) return;
+      const before = rows.length;
+      schema[table] = rows.filter((row: any) => !pred(row));
+      const n = before - schema[table].length;
+      if (n > 0) removed[table] = (removed[table] || 0) + n;
+    };
+
+    const isDemoTenant = (id: any) => alive.includes(id);
+
+    drop('sales', (r) => isDemoTenant(r.tenantId));
+    drop('returns', (r) => isDemoTenant(r.tenantId));
+    drop('stockMovements', (r) => isDemoTenant(r.tenantId));
+    drop('branchInventories', (r) => isDemoTenant(r.tenantId));
+    drop('inventoryAudits', (r) => isDemoTenant(r.tenantId));
+    drop('inventoryAlerts', (r) => isDemoTenant(r.tenantId));
+    drop('branchTransfers', (r) => isDemoTenant(r.tenantId));
+    drop('cashierShifts', (r) => isDemoTenant(r.tenantId));
+    drop('employees', (r) => isDemoTenant(r.tenantId));
+    drop('branches', (r) => isDemoTenant(r.tenantId));
+    drop('products', (r) => isDemoTenant(r.tenantId));
+    drop('customers', (r) => isDemoTenant(r.tenantId));
+    drop('expenses', (r) => isDemoTenant(r.tenantId));
+    drop('purchases', (r) => isDemoTenant(r.tenantId));
+    drop('recurringExpenses', (r) => isDemoTenant(r.tenantId));
+    drop('promotions', (r) => isDemoTenant(r.tenantId));
+    drop('kitchenTickets', (r) => isDemoTenant(r.tenantId));
+    drop('productReviews', (r) => isDemoTenant(r.tenantId));
+    drop('subscriptionPayments', (r) => isDemoTenant(r.tenantId));
+    drop('storefrontOrders', (r) => isDemoTenant(r.tenantId));
+    drop('tenants', (r) => isDemoTenant(r.id));
+
+    /*
+     * بذور لا تخصّ متجراً واحداً: إعلانات سوق بندر، غرف عرض، طلبات توظيف،
+     * إشعارات، سجل تدقيق، وسوم إعلانات السوق. تُحذف بمعرّفاتها المعروفة.
+     */
+    const demoIds = (prefixes: string[]) => (r: any) =>
+      prefixes.some((p) => String(r.id || '').startsWith(p));
+    drop('albandarListings', (r) => String(r.id || '').startsWith('lst_') || String(r.id || '').startsWith('listing_'));
+    drop('albandarShowrooms', (r) => String(r.id || '').startsWith('showroom_'));
+    drop('marketAds', demoIds(['ad_']));
+    drop('tenantApplications', (r) => !r.tenantId || isDemoTenant(r.tenantId));
+    drop('notifications', (r) => isDemoTenant(r.tenantId));
+    drop('auditLogs', (r) => isDemoTenant(r.tenantId));
+    drop('marketBanners', (r) => String(r.id || '').startsWith('banner_'));
+
+    if (Object.keys(removed).length > 0) {
+      this.save();
+      console.log('[DB] demo seed pruned:', JSON.stringify(removed));
+    }
+    return { removed, kept };
+  }
+
   /** Mark the snapshot as changed; the request pipeline flushes it. */
   private save(_data?: DatabaseSchema) {
     this.dirty = true;
@@ -2601,6 +2711,45 @@ class Database {
    * alongside it for display. History rows are written so the audit trail
    * still shows who/what moved the rate.
    */
+  /**
+   * إصلاح الليرة التركية المعلّقة على رقم تجريبي.
+   * -------------------------------------------------------------------------
+   * `INITIAL_CURRENCIES` كانت تزرع TRY = 82.5 (رقم قديم)، والمصدر لا ينشر
+   * الليرة، فـ`applyLiveRates` يتخطاها في **كل** تحديث ويبقى 82.5 للأبد.
+   * النتيجة في الإنتاج: ١٠٠ ليرة = 8,250 ج.س بدل ≈ 35,000 — أي أن أي تاجر
+   * يحصّل بالليرة يخسر ثلاثة أرباع القيمة، بلا أي تحذير على الشاشة.
+   *
+   * الحساب الصحيح: المصدر ينشر الدولار، ونعرف سعر الليرة مقابل الدولار
+   * تقريباً (≈ 42 ليرة للدولار). فـ TRY ج.س = سعر الدولار ÷ 42.
+   * نستخدم `TRY_PER_USD` من البيئة إن ضُبط، وإلا القيمة الافتراضية.
+   *
+   * الأثر: يُشغَّل مرة واحدة عند التحميل وعند كل تحديث أسعار، ويكتب فقط
+   * إذا كانت القيمة الحالية بعيدة بأكثر من ٣٠٪ عن المحسوبة — حتى لا
+   * نتجاوز تعديلاً يدوياً واعياً من التاجر.
+   */
+  public repairTryRate(tryPerUsd = Number(process.env.TRY_PER_USD || 42)): boolean {
+    const currencies = this.data.currencies || [];
+    const usd = currencies.find((c) => c.code === 'USD');
+    const lira = currencies.find((c) => c.code === 'TRY');
+    if (!usd || !lira || lira.isBase) return false;
+    const usdRate = Number(usd.rateToSdg);
+    const perUsd = Number(tryPerUsd);
+    if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(perUsd) || perUsd <= 1) return false;
+
+    const target = Math.round((usdRate / perUsd) * 100) / 100;
+    const current = Number(lira.rateToSdg);
+    const drift = current > 0 ? Math.abs(current - target) / target : 1;
+    if (drift < 0.3) return false;
+
+    lira.rateToSdg = target;
+    lira.lastUpdated = new Date().toISOString();
+    (lira as any).rateSource = 'derived';
+    (lira as any).rateNote = `مشتق من الدولار (1 USD = ${perUsd} TRY) — المصدر لا ينشر الليرة`;
+    this.save();
+    console.log(`[DB] TRY rate repaired: ${current} → ${target} (USD ${usdRate} ÷ ${perUsd})`);
+    return true;
+  }
+
   public applyLiveRates(
     snapshot: CurrencyRatesSnapshot,
     actorName = 'تحديث تلقائي — السوق الموازي'

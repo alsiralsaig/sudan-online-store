@@ -3676,6 +3676,8 @@ const refreshLiveRates = async (actorName?: string) => {
     13000,
   );
   const snapshot = authoritative?.rates?.length ? authoritative : await fetchLiveRates();
+  /* الليرة لا ينشرها المصدر — تُشتق من الدولار عند كل تحديث، لا مرة واحدة */
+  try { db.repairTryRate(); } catch { /* لا يُفشل تحديث الأسعار */ }
   if (!snapshot) {
     const last = db.getRatesSnapshot();
     return {
