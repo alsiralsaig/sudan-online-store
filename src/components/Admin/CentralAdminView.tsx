@@ -36,7 +36,17 @@ import { MarketBannersAdminView } from './MarketBannersAdminView.tsx';
 import { NotificationBell } from '../Common/NotificationBell.tsx';
 
 export const CentralAdminView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels'>('merchants');
+  /* التبويب الافتراضي: قنوات التنبيه — أول ما يفتح المالك لوحة الإدارة
+     بعد إلغاء إشعارات المتصفح يجد مكان ربط تلجرام مباشرة.
+     ويمكن فتحه من رابط مباشر: ?app=super_admin&admin=channels */
+  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels'>(() => {
+    try {
+      const fromUrl = new URLSearchParams(location.search).get('admin');
+      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels'];
+      if (fromUrl && allowed.includes(fromUrl)) return fromUrl as any;
+    } catch { /* بلا رابط */ }
+    return 'channels';
+  });
   const [navOpen, setNavOpen] = useState(false);
 
 
@@ -195,6 +205,7 @@ export const CentralAdminView: React.FC = () => {
 
   /* أقسام المنصة في مكان واحد — تُستخدم في القائمة المنسدلة */
   const adminNavItems: { id: string; label: string; count: number | null }[] = [
+    { id: 'channels', label: 'قنوات التنبيه (تلجرام)', count: null },
     { id: 'merchants', label: 'سجل المنشآت والتجار', count: tenants.length },
     { id: 'payments_queue', label: 'طابور تدقيق السداد', count: payments.filter((p) => p.status === 'pending_review').length },
     { id: 'audit_trail', label: 'سجل التدقيق الأمني الشامل', count: null },
@@ -204,7 +215,7 @@ export const CentralAdminView: React.FC = () => {
     { id: 'market_auctions', label: 'مراجعة المزادات', count: null },
     { id: 'tenant_requests', label: 'طلبات المتاجر', count: null },
     { id: 'banners', label: 'بانرات السوق', count: null },
-    { id: 'channels', label: 'قنوات التنبيه (تلجرام)', count: null },
+
   ];
 
   return (
