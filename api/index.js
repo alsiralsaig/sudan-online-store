@@ -4577,6 +4577,51 @@ function normalizeBarcode(raw) {
   return (raw || "").replace(/[\s\u200e\u200f-]/g, "");
 }
 
+// src/server/subscriptionPolicy.ts
+function computeSubscription(tenant, plan, graceDaysRaw) {
+  const planName = plan?.name || "\u0628\u0627\u0642\u0629";
+  const monthlyPriceSdg = Number(plan?.monthlyPriceSdg || 0);
+  const dailyRateSdg = monthlyPriceSdg > 0 ? Math.round(monthlyPriceSdg / 30) : 0;
+  const graceDays = Number.isFinite(Number(graceDaysRaw)) ? Math.max(0, Math.min(90, Number(graceDaysRaw))) : 7;
+  const rawExpiry = tenant?.subscriptionExpiresAt ? new Date(tenant.subscriptionExpiresAt).getTime() : NaN;
+  const expiresAt = Number.isFinite(rawExpiry) ? new Date(rawExpiry).toISOString() : null;
+  if (!Number.isFinite(rawExpiry)) {
+    return {
+      state: "ok",
+      expiresAt,
+      daysRemaining: 0,
+      overdueDays: 0,
+      graceDays,
+      deferredAmountSdg: 0,
+      dailyRateSdg,
+      monthlyPriceSdg,
+      planName,
+      message: "\u0644\u0627 \u064A\u0648\u062C\u062F \u062A\u0627\u0631\u064A\u062E \u0627\u0646\u062A\u0647\u0627\u0621 \u0645\u0633\u062C\u0651\u0644 \u2014 \u0627\u0644\u0645\u062A\u062C\u0631 \u064A\u0639\u0645\u0644 \u0628\u0644\u0627 \u0642\u064A\u0648\u062F."
+    };
+  }
+  const dayMs = 24 * 60 * 60 * 1e3;
+  const diffDays = (rawExpiry - Date.now()) / dayMs;
+  const daysRemaining = Math.ceil(diffDays);
+  const overdueDays = diffDays < 0 ? Math.floor(-diffDays) : 0;
+  const chargeableDays = Math.max(0, overdueDays - graceDays);
+  const deferredAmountSdg = chargeableDays * dailyRateSdg;
+  let state = "ok";
+  let message = `\u0645\u062A\u0628\u0642\u064D ${daysRemaining} \u064A\u0648\u0645\u0627\u064B \u0639\u0644\u0649 \u0627\u0646\u062A\u0647\u0627\u0621 \xAB${planName}\xBB.`;
+  if (daysRemaining < 0) {
+    state = "deferred";
+    message = `\u0627\u0646\u062A\u0647\u062A \xAB${planName}\xBB \u0645\u0646\u0630 ${overdueDays} \u064A\u0648\u0645\u0627\u064B\u060C \u0648\u062E\u062F\u0645\u062A\u0643 \u062A\u0639\u0645\u0644 \u0643\u0627\u0644\u0645\u0639\u062A\u0627\u062F. ` + (chargeableDays > 0 ? `\u0627\u0644\u0645\u0628\u0644\u063A \u0627\u0644\u0645\u0624\u062C\u0644 \u062D\u062A\u0649 \u0627\u0644\u064A\u0648\u0645 ${deferredAmountSdg.toLocaleString("en-US")} \u062C.\u0633 \u0648\u064A\u064F\u0633\u062F\u062F \u0639\u0646\u062F \u0627\u0644\u062A\u0645\u062F\u064A\u062F.` : `\u0644\u062F\u064A\u0643 ${graceDays} \u0623\u064A\u0627\u0645 \u0633\u0645\u0627\u062D \u0642\u0628\u0644 \u0628\u062F\u0621 \u062A\u0631\u0627\u0643\u0645 \u0627\u0644\u0645\u0628\u0644\u063A \u0627\u0644\u0645\u0624\u062C\u0644.`);
+  } else if (daysRemaining <= 7) {
+    state = "expiring";
+    message = `\u0645\u062A\u0628\u0642\u064D ${daysRemaining} \u064A\u0648\u0645\u0627\u064B \u2014 \u062C\u062F\u0651\u062F \u0627\u0644\u0622\u0646 \u0644\u062A\u062C\u0646\u0651\u0628 \u0627\u0644\u062A\u0631\u0627\u0643\u0645 (\u0644\u0646 \u062A\u062A\u0648\u0642\u0641 \u062E\u062F\u0645\u062A\u0643).`;
+  }
+  return { state, expiresAt, daysRemaining, overdueDays, graceDays, deferredAmountSdg, dailyRateSdg, monthlyPriceSdg, planName, message };
+}
+function isPastDue(tenant, graceDays = 7) {
+  const t = tenant?.subscriptionExpiresAt ? new Date(tenant.subscriptionExpiresAt).getTime() : NaN;
+  if (!Number.isFinite(t)) return false;
+  return Date.now() > t + graceDays * 24 * 60 * 60 * 1e3;
+}
+
 // src/server/routes.ts
 init_pg();
 
@@ -6205,8 +6250,12 @@ async function notifySubscriptionExpiry() {
     await notify({
       app: "merchant",
       kind: "subscription",
-      title: stage === "expired" ? "\u0627\u0646\u062A\u0647\u0649 \u0627\u0634\u062A\u0631\u0627\u0643\u0643 \u0641\u064A \u0645\u0646\u0635\u0629 \u0633\u0646\u062F" : `\u0627\u0634\u062A\u0631\u0627\u0643\u0643 \u064A\u0646\u062A\u0647\u064A \u0628\u0639\u062F ${daysLeft} ${daysLeft === 1 ? "\u064A\u0648\u0645" : "\u0623\u064A\u0627\u0645"}`,
-      body: stage === "expired" ? `\u0627\u0634\u062A\u0631\u0627\u0643 \xAB${tenant.tradeName || tenant.name}\xBB \u0645\u0646\u062A\u0647\u064D. \u062C\u062F\u0651\u062F \u0627\u0644\u0627\u0634\u062A\u0631\u0627\u0643 \u0644\u062A\u062C\u0646\u0628 \u0625\u064A\u0642\u0627\u0641 \u0646\u0642\u0627\u0637 \u0627\u0644\u0628\u064A\u0639 \u0648\u0627\u0644\u0645\u062A\u062C\u0631.` : `\xAB${tenant.tradeName || tenant.name}\xBB \u2014 \u062A\u0627\u0631\u064A\u062E \u0627\u0644\u0627\u0646\u062A\u0647\u0627\u0621 ${new Date(tenant.subscriptionExpiresAt).toLocaleDateString("ar-EG")}. \u062C\u062F\u0651\u062F \u0627\u0644\u0622\u0646 \u0648\u062A\u062C\u0646\u0628 \u0627\u0644\u062A\u0648\u0642\u0641.`,
+      title: stage === "expired" ? "\u0627\u0646\u062A\u0647\u062A \u0645\u062F\u0629 \u0627\u0634\u062A\u0631\u0627\u0643\u0643 \u2014 \u062E\u062F\u0645\u062A\u0643 \u062A\u0639\u0645\u0644" : `\u0627\u0634\u062A\u0631\u0627\u0643\u0643 \u064A\u0646\u062A\u0647\u064A \u0628\u0639\u062F ${daysLeft} ${daysLeft === 1 ? "\u064A\u0648\u0645" : "\u0623\u064A\u0627\u0645"}`,
+      /*
+       * لا نُهدد بالإيقاف: السياسة «تمديد بلا إيقاف». الرسالة تطمئن التاجر
+       * أن متجره يعمل، وتذكّره أن المبلغ يتراكم كمؤجل يُسدَّد لاحقاً.
+       */
+      body: stage === "expired" ? `\xAB${tenant.tradeName || tenant.name}\xBB \u2014 \u0627\u0646\u062A\u0647\u062A \u0627\u0644\u0645\u062F\u0629 \u0648\u0645\u062A\u062C\u0631\u0643 \u064A\u0639\u0645\u0644 \u0643\u0627\u0644\u0645\u0639\u062A\u0627\u062F. \u062C\u062F\u0651\u062F \u0645\u062A\u0649 \u0627\u0633\u062A\u0637\u0639\u062A\u060C \u0648\u064A\u064F\u0633\u062C\u064E\u0651\u0644 \u0645\u0627 \u0628\u0639\u062F \u0627\u0644\u0627\u0646\u062A\u0647\u0627\u0621 \u0643\u0645\u0628\u0644\u063A \u0645\u0624\u062C\u0644 \u064A\u064F\u0633\u062F\u064E\u0651\u062F \u0645\u0639 \u0627\u0644\u062A\u0645\u062F\u064A\u062F.` : `\xAB${tenant.tradeName || tenant.name}\xBB \u2014 \u062A\u0627\u0631\u064A\u062E \u0627\u0644\u0627\u0646\u062A\u0647\u0627\u0621 ${new Date(tenant.subscriptionExpiresAt).toLocaleDateString("ar-EG")}. \u0645\u062A\u062C\u0631\u0643 \u0644\u0646 \u064A\u062A\u0648\u0642\u0641\u061B \u062C\u062F\u0651\u062F \u0641\u064A \u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u0646\u0627\u0633\u0628.`,
       linkTab: "subscription",
       tenantId: tenant.id,
       dedupeKey: key
@@ -11288,12 +11337,37 @@ apiRouter.get("/subscriptions/plans", (req, res) => {
 apiRouter.get("/subscriptions/current", merchantAuthMiddleware, (req, res) => {
   const authReq = req;
   const tenant = db.getTenant(authReq.tenantId);
-  const plan = db.getSchema().subscriptionPlans.find((p) => p.id === tenant?.subscriptionPlanId);
-  const payments = db.getSchema().subscriptionPayments.filter((p) => p.tenantId === authReq.tenantId);
+  const schema = db.getSchema();
+  const plan = schema.subscriptionPlans.find((p) => p.id === tenant?.subscriptionPlanId);
+  const payments = schema.subscriptionPayments.filter((p) => p.tenantId === authReq.tenantId);
+  const graceDays = schema.platformSettings?.[0]?.subscriptionGraceDays;
+  const subscription = computeSubscription(tenant, plan, graceDays);
   res.json({
     tenant,
     currentPlan: plan,
-    payments
+    payments,
+    subscription,
+    /** أيام التمديد المتاحة للاختيار (30 افتراضي + 90/180/365) */
+    renewalWindows: [30, 90, 180, 365]
+  });
+});
+apiRouter.post("/subscriptions/request-extension", merchantAuthMiddleware, (req, res) => {
+  const authReq = req;
+  const schema = db.getSchema();
+  const tenant = db.getTenant(authReq.tenantId);
+  if (!tenant) return res.status(404).json({ error: "\u0627\u0644\u0645\u062A\u062C\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+  const days = Math.max(1, Math.min(365, Number(req.body?.days) || 30));
+  const plan = schema.subscriptionPlans.find((p) => p.id === tenant.subscriptionPlanId);
+  const sub = computeSubscription(tenant, plan, schema.platformSettings?.[0]?.subscriptionGraceDays);
+  const amount = Math.round(Number(plan?.monthlyPriceSdg || 0) / 30 * days);
+  res.json({
+    success: true,
+    days,
+    amountSdg: amount,
+    deferredAmountSdg: sub.deferredAmountSdg,
+    totalDueSdg: amount + sub.deferredAmountSdg,
+    subscription: sub,
+    message: sub.deferredAmountSdg > 0 ? `\u062A\u0645\u062F\u064A\u062F ${days} \u064A\u0648\u0645\u0627\u064B \u0628\u0642\u064A\u0645\u0629 ${amount.toLocaleString("en-US")} \u062C.\u0633\u060C \u0648\u064A\u064F\u0636\u0627\u0641 \u0625\u0644\u064A\u0647 ${sub.deferredAmountSdg.toLocaleString("en-US")} \u062C.\u0633 \u0645\u0624\u062C\u0644\u0629 \u2014 \u0648\u0627\u0644\u062E\u062F\u0645\u0629 \u0644\u0645 \u062A\u062A\u0648\u0642\u0641.` : `\u062A\u0645\u062F\u064A\u062F ${days} \u064A\u0648\u0645\u0627\u064B \u0628\u0642\u064A\u0645\u0629 ${amount.toLocaleString("en-US")} \u062C.\u0633.`
   });
 });
 apiRouter.get("/platform/contact", (req, res) => {
@@ -11516,6 +11590,11 @@ apiRouter.post("/subscriptions/submit-payment", merchantAuthMiddleware, (req, re
   if (!bankTransferSlipUrl) {
     return res.status(400).json({ error: "\u0623\u0631\u0641\u0642 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u2014 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0639\u062A\u0645\u0627\u062F \u0627\u0644\u0633\u062F\u0627\u062F \u0628\u062F\u0648\u0646\u0647\u0627." });
   }
+  const schemaForSub = db.getSchema();
+  const tenantForSub = db.getTenant(authReq.tenantId);
+  const planForSub = schemaForSub.subscriptionPlans.find((p) => p.id === planId);
+  const subNow = computeSubscription(tenantForSub, planForSub, schemaForSub.platformSettings?.[0]?.subscriptionGraceDays);
+  const requestedDays = Math.max(1, Math.min(365, Number(req.body?.days) || 30));
   const paymentRecord = {
     id: newId("pay"),
     tenantId: authReq.tenantId,
@@ -11525,6 +11604,8 @@ apiRouter.post("/subscriptions/submit-payment", merchantAuthMiddleware, (req, re
     paymentRef: String(paymentRef || "").trim() || "\u0628\u062F\u0648\u0646 \u0645\u0631\u062C\u0639 \u2014 \u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631",
     bankTransferSlipUrl: bankTransferSlipUrl || "",
     status: "pending_review",
+    days: requestedDays,
+    deferredAmountSdg: subNow.deferredAmountSdg,
     submittedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
   db.getSchema().subscriptionPayments.unshift(paymentRecord);
@@ -11870,11 +11951,12 @@ apiRouter.post("/admin/payments/:id/review", adminAuthMiddleware, (req, res) => 
   if (decision === "approved") {
     const tenant = db.getTenant(payment.tenantId);
     if (tenant) {
-      tenant.subscriptionPlanId = payment.planId;
+      const days = Math.max(1, Math.min(365, Number(payment.days) || 30));
       const currentExpiry = new Date(tenant.subscriptionExpiresAt).getTime();
-      const baseDate = currentExpiry > Date.now() ? currentExpiry : Date.now();
-      tenant.subscriptionExpiresAt = new Date(baseDate + 30 * 24 * 60 * 60 * 1e3).toISOString();
+      const baseDate = Math.max(Number.isFinite(currentExpiry) ? currentExpiry : Date.now(), Date.now());
+      tenant.subscriptionExpiresAt = new Date(baseDate + days * 24 * 60 * 60 * 1e3).toISOString();
       tenant.status = "active";
+      payment.approvedDays = days;
     }
   }
   db.commit();
@@ -11888,6 +11970,68 @@ apiRouter.post("/admin/payments/:id/review", adminAuthMiddleware, (req, res) => 
     details: `\u0642\u0631\u0627\u0631 \u0645\u0631\u0627\u062C\u0639\u0629 \u0627\u0644\u0633\u062F\u0627\u062F: ${decision} \u0628\u0645\u0628\u0644\u063A ${payment.amountSdg} \u062C.\u0633. \u0645\u0644\u0627\u062D\u0638\u0627\u062A: ${payment.reviewNote}`
   });
   res.json({ success: true, payment });
+});
+apiRouter.get("/admin/subscriptions/overdue", adminAuthMiddleware, (req, res) => {
+  const schema = db.getSchema();
+  const graceDays = schema.platformSettings?.[0]?.subscriptionGraceDays;
+  const rows = schema.tenants.map((t) => {
+    const plan = schema.subscriptionPlans.find((p) => p.id === t.subscriptionPlanId);
+    const sub = computeSubscription(t, plan, graceDays);
+    return {
+      tenantId: t.id,
+      tradeName: t.tradeName || t.name,
+      ownerName: t.ownerName || "",
+      phone: t.phone || "",
+      planName: sub.planName,
+      status: t.status,
+      expiresAt: sub.expiresAt,
+      overdueDays: sub.overdueDays,
+      deferredAmountSdg: sub.deferredAmountSdg,
+      state: sub.state,
+      pastDue: isPastDue(t, sub.graceDays)
+    };
+  });
+  const overdue = rows.filter((r) => r.state === "deferred");
+  res.json({
+    graceDays: rows.length ? computeSubscription(schema.tenants[0], null, graceDays).graceDays : graceDays || 7,
+    totals: {
+      overdueTenants: overdue.length,
+      deferredAmountSdg: overdue.reduce((sum, r) => sum + r.deferredAmountSdg, 0)
+    },
+    rows: overdue.sort((a, b) => b.overdueDays - a.overdueDays)
+  });
+});
+apiRouter.post("/admin/tenants/:id/extend", adminAuthMiddleware, (req, res) => {
+  const tenant = db.getTenant(req.params.id);
+  if (!tenant) return res.status(404).json({ error: "\u0627\u0644\u0645\u0646\u0634\u0623\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+  const days = Math.max(1, Math.min(365, Number(req.body?.days) || 30));
+  const backdate = Boolean(req.body?.backdate);
+  const current = new Date(tenant.subscriptionExpiresAt).getTime();
+  const base = backdate || !Number.isFinite(current) ? Date.now() : Math.max(current, Date.now());
+  tenant.subscriptionExpiresAt = new Date(base + days * 24 * 60 * 60 * 1e3).toISOString();
+  tenant.status = "active";
+  db.commit();
+  db.logAudit({
+    tenantId: tenant.id,
+    actorId: "saas_admin",
+    actorName: req.adminName || "\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0646\u0635\u0629",
+    action: "EXTEND_SUBSCRIPTION",
+    entity: "Tenant",
+    entityId: tenant.id,
+    details: `\u062A\u0645\u062F\u064A\u062F ${days} \u064A\u0648\u0645\u0627\u064B${backdate ? " (\u0628\u0623\u062B\u0631 \u0631\u062C\u0639\u064A \u0645\u0646 \u0627\u0644\u064A\u0648\u0645)" : ""} \u2014 \u0628\u0644\u0627 \u0625\u064A\u0642\u0627\u0641`
+  });
+  res.json({ success: true, subscriptionExpiresAt: tenant.subscriptionExpiresAt, days, backdate });
+});
+apiRouter.put("/admin/subscriptions/grace", adminAuthMiddleware, (req, res) => {
+  const days = Math.max(0, Math.min(90, Number(req.body?.graceDays)));
+  if (!Number.isFinite(days)) return res.status(400).json({ error: "\u0623\u062F\u062E\u0644 \u0639\u062F\u062F \u0623\u064A\u0627\u0645 \u0635\u062D\u064A\u062D\u0627\u064B (0\u201390)." });
+  const schema = db.getSchema();
+  if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
+  const row = schema.platformSettings[0] || { id: "platform" };
+  row.subscriptionGraceDays = days;
+  schema.platformSettings[0] = row;
+  db.commit();
+  res.json({ success: true, graceDays: days });
 });
 apiRouter.get("/admin/stats", adminAuthMiddleware, (req, res) => {
   const schema = db.getSchema();

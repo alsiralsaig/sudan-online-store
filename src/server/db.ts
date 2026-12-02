@@ -119,6 +119,16 @@ export interface DatabaseSchema {
     /** أرقام تُرسل إليها إشعارات التحويل */
     subscriptionNotifyPhones?: string[];
     updatedAt?: string;
+    /** جهات اتصال عامة تُدار من لوحة الإدارة (كانت مكتوبة في الكود) */
+    contactPhones?: Array<{ raw: string; display: string; label: string }>;
+    contactEmails?: Array<{ address: string; label: string }>;
+    contactSocials?: Array<{ key: string; name: string; handle: string; url: string; accent: string; badge: string }>;
+    contactUpdatedAt?: string;
+    /**
+     * أيام السماح قبل احتساب مبلغ مؤجل. المهم: لا إيقاف للخدمة في أي حال —
+     * هذا الرقم يحدد متى يبدأ تراكم «المبلغ المؤجل» فقط.
+     */
+    subscriptionGraceDays?: number;
   }>;
   pushSubscriptions: PushSubscriptionRecord[];
   pushKeys: { id: string; publicKey: string; privateKey: string; createdAt: string }[];

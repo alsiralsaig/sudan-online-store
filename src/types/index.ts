@@ -1,4 +1,8 @@
-export type TenantStatus = 'active' | 'suspended' | 'trial';
+/**
+ * 'past_due' = المتجر يعمل لكن عليه مبلغ تمديد مؤجل يُسدَّد لاحقاً.
+ * لا يوجد حالة «منتهٍ = موقوف»: طلب المالك أن تبقى الخدمة تعمل دائماً.
+ */
+export type TenantStatus = 'active' | 'trial' | 'past_due' | 'suspended';
 
 export interface TenantSettings {
   receiptHeader: string;
@@ -75,6 +79,13 @@ export interface SubscriptionPayment {
   paymentRef: string;
   bankTransferSlipUrl?: string;
   status: 'pending_review' | 'approved' | 'rejected';
+  /** أيام التمديد المطلوبة (افتراضي 30) — نظام التمديد بلا إيقاف */
+  days?: number;
+  /** الأيام التي أُضيفت فعلاً عند الاعتماد */
+  approvedDays?: number;
+  /** قيمة الأيام التي عمل فيها المتجر بعد الانتهاء وأُجّلت للخصم */
+  deferredAmountSdg?: number;
+  note?: string;
   submittedAt: string;
   reviewedBy?: string;
   reviewNote?: string;

@@ -135,6 +135,23 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * لقطة حالة الاشتراك كما يحسبها الخادم (`computeSubscription`).
+ * الفكرة: لا إيقاف للخدمة عند الانتهاء — بل مبلغ مؤجل يُسدَّد لاحقاً.
+ */
+export interface SubscriptionSnapshot {
+  state: 'ok' | 'expiring' | 'deferred';
+  expiresAt: string | null;
+  daysRemaining: number;
+  overdueDays: number;
+  graceDays: number;
+  deferredAmountSdg: number;
+  dailyRateSdg: number;
+  monthlyPriceSdg: number;
+  planName: string;
+  message: string;
+}
+
 class ApiClient {
   private sessionRevision = 0;
   private tenantId: string = 'tenant_alrowad';
@@ -1124,8 +1141,62 @@ class ApiClient {
     return this.request('/subscriptions/plans');
   }
 
-  public async getCurrentSubscription(): Promise<{ tenant: Tenant; currentPlan: SubscriptionPlan; payments: SubscriptionPayment[] }> {
+  public async getCurrentSubscription(): Promise<{
+    tenant: Tenant;
+    currentPlan: SubscriptionPlan;
+    payments: SubscriptionPayment[];
+    /** حالة الاشتراك كما يحسبها الخادم — لا إيقاف عند الانتهاء */
+    subscription?: SubscriptionSnapshot;
+    renewalWindows?: number[];
+  }> {
     return this.request('/subscriptions/current');
+  }
+
+  /** تقدير التمديد قبل الدفع: المبلغ + المؤجل المتراكم. */
+  public async requestSubscriptionExtension(days: number): Promise<{
+    success: boolean;
+    days: number;
+    amountSdg: number;
+    deferredAmountSdg: number;
+    totalDueSdg: number;
+    subscription: SubscriptionSnapshot;
+    message: string;
+  }> {
+    return this.request('/subscriptions/request-extension', {
+      method: 'POST',
+      body: JSON.stringify({ days }),
+    });
+  }
+
+  /** تقرير المتأخرات (إدارة): من يعمل بلا سداد، وكم المبلغ المؤجل. */
+  public async getOverdueSubscriptions(): Promise<{
+    graceDays: number;
+    totals: { overdueTenants: number; deferredAmountSdg: number };
+    rows: Array<{
+      tenantId: string; tradeName: string; ownerName: string; phone: string;
+      planName: string; status: string; expiresAt: string | null;
+      overdueDays: number; deferredAmountSdg: number; state: string; pastDue: boolean;
+    }>;
+  }> {
+    return this.request('/admin/subscriptions/overdue');
+  }
+
+  /** تمديد يدوي/بأثر رجعي (إدارة) — بلا إيقاف. */
+  public async extendTenantSubscription(tenantId: string, days: number, backdate = false): Promise<{
+    success: boolean; subscriptionExpiresAt: string; days: number; backdate: boolean;
+  }> {
+    return this.request(`/admin/tenants/${tenantId}/extend`, {
+      method: 'POST',
+      body: JSON.stringify({ days, backdate }),
+    });
+  }
+
+  /** ضبط أيام السماح قبل تراكم المبلغ المؤجل. */
+  public async setSubscriptionGrace(graceDays: number): Promise<{ success: boolean; graceDays: number }> {
+    return this.request('/admin/subscriptions/grace', {
+      method: 'PUT',
+      body: JSON.stringify({ graceDays }),
+    });
   }
 
   /**
@@ -1231,6 +1302,8 @@ class ApiClient {
     paymentMethod: string;
     paymentRef: string;
     bankTransferSlipUrl?: string;
+    /** عدد أيام التمديد المطلوبة (30 افتراضي) */
+    days?: number;
   }): Promise<{ success: boolean; payment: SubscriptionPayment }> {
     return this.request('/subscriptions/submit-payment', {
       method: 'POST',

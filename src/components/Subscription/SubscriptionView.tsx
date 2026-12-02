@@ -13,6 +13,7 @@ import {
   FileCheck,
 } from 'lucide-react';
 import type { SubscriptionPlan, SubscriptionPayment, Tenant } from '../../types/index.ts';
+import type { SubscriptionSnapshot } from '../../lib/api.ts';
 import { api } from '../../lib/api.ts';
 import { uploadProductImage } from '../../lib/uploadProductMedia.ts';
 import { LiveCameraSheet } from '../Common/LiveCameraSheet.tsx';
@@ -49,6 +50,10 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
     configured: boolean;
   } | null>(null);
   const [slipError, setSlipError] = useState('');
+  /* حالة الاشتراك من الخادم — «تمديد بلا إيقاف» */
+  const [sub, setSub] = useState<SubscriptionSnapshot | null>(null);
+  const [extendDays, setExtendDays] = useState(30);
+  const [extendPreview, setExtendPreview] = useState<{ amountSdg: number; deferredAmountSdg: number; totalDueSdg: number; message: string } | null>(null);
 
   const pickSlip = async (file: File | null) => {
     if (!file) return;
@@ -74,6 +79,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
       const curRes = await api.getCurrentSubscription();
       setCurrentPlan(curRes.currentPlan);
       setPayments(curRes.payments);
+      setSub(curRes.subscription || null);
     } catch (err) {
       console.warn('Failed loading subscriptions:', err);
     }
@@ -92,6 +98,17 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
     return () => { cancelled = true; };
   }, []);
 
+  /* تقدير التمديد (المبلغ + المؤجل) كلما تغيّرت المدة المختارة */
+  useEffect(() => {
+    if (!selectedPlanToPay) return;
+    let cancelled = false;
+    api
+      .requestSubscriptionExtension(extendDays)
+      .then((res) => { if (!cancelled) setExtendPreview(res); })
+      .catch(() => { if (!cancelled) setExtendPreview(null); });
+    return () => { cancelled = true; };
+  }, [extendDays, selectedPlanToPay]);
+
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPlanToPay) return;
@@ -104,10 +121,11 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
     try {
       const res = await api.submitSubscriptionPayment({
         planId: selectedPlanToPay.id,
-        amountSdg: selectedPlanToPay.monthlyPriceSdg,
+        amountSdg: extendPreview?.totalDueSdg ?? selectedPlanToPay.monthlyPriceSdg,
         paymentMethod,
         paymentRef: bankakRef,
         bankTransferSlipUrl: slipUrl,
+        days: extendDays,
       });
 
       if (res.success) {
@@ -187,6 +205,32 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
           </div>
         </div>
       </div>
+
+      {/*
+        لا إيقاف عند انتهاء الاشتراك (طلب المالك): نطمئن التاجر أن متجره
+        يعمل، ونُظهر المبلغ المؤجل إن وُجد بلغة واضحة — بلا حظر ولا نوافذ.
+      */}
+      {sub && (
+        <div
+          className={`rounded-2xl border p-4 flex items-start gap-3 text-xs ${
+            sub.state === 'deferred'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : sub.state === 'expiring'
+                ? 'bg-sky-50 border-sky-200 text-sky-900'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-bold">{sub.message}</p>
+            {sub.state === 'deferred' && (
+              <p className="text-[11px] leading-relaxed">
+                خدمتك تعمل كالمعتاد بلا توقف. المبلغ المؤجل يُسدَّد عند التمديد ولا يمنع إصدار الفواتير.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Available Plans Grid */}
       <div className="space-y-3">
@@ -397,6 +441,53 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
                 <p className="text-[10px] text-slate-600 pt-1 border-t border-red-100">
                   يرجى إجراء التحويل من تطبيق بنكك وإدخال الرقم المرجعي لإشعار التحويل أدناه لتأكيد تجديد باقتك.
                 </p>
+              </div>
+
+              {/* مدة التمديد — التاجر يختار، والخادم يحسب المؤجل تلقائياً */}
+              <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800">مدة التمديد</span>
+                  {sub && sub.deferredAmountSdg > 0 && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                      مؤجل: {sub.deferredAmountSdg.toLocaleString('en-US')} ج.س
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[30, 90, 180, 365].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setExtendDays(d)}
+                      className={`rounded-lg border px-1 py-1.5 text-[11px] font-bold transition-colors ${
+                        extendDays === d
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {d} يوم
+                    </button>
+                  ))}
+                </div>
+                {extendPreview && (
+                  <div className="space-y-0.5 rounded-lg bg-slate-50 p-2 text-[11px] text-slate-700">
+                    <div className="flex items-center justify-between">
+                      <span>قيمة التمديد</span>
+                      <strong className="font-mono">{extendPreview.amountSdg.toLocaleString('en-US')} ج.س</strong>
+                    </div>
+                    {extendPreview.deferredAmountSdg > 0 && (
+                      <div className="flex items-center justify-between text-amber-800">
+                        <span>مبلغ مؤجل سابق</span>
+                        <strong className="font-mono">{extendPreview.deferredAmountSdg.toLocaleString('en-US')} ج.س</strong>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between border-t border-slate-200 pt-1 font-bold text-slate-900">
+                      <span>الإجمالي المطلوب</span>
+                      <strong className="font-mono">{extendPreview.totalDueSdg.toLocaleString('en-US')} ج.س</strong>
+                    </div>
+                    <p className="pt-1 text-[10px] text-emerald-800">خدمتك تعمل الآن بلا توقف — التمديد يُضاف فوق المدة الحالية.</p>
+                  </div>
+                )}
               </div>
 
               <div>

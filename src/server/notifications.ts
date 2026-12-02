@@ -357,12 +357,16 @@ export async function notifySubscriptionExpiry(): Promise<number> {
       kind: 'subscription',
       title:
         stage === 'expired'
-          ? 'انتهى اشتراكك في منصة سند'
+          ? 'انتهت مدة اشتراكك — خدمتك تعمل'
           : `اشتراكك ينتهي بعد ${daysLeft} ${daysLeft === 1 ? 'يوم' : 'أيام'}`,
+      /*
+       * لا نُهدد بالإيقاف: السياسة «تمديد بلا إيقاف». الرسالة تطمئن التاجر
+       * أن متجره يعمل، وتذكّره أن المبلغ يتراكم كمؤجل يُسدَّد لاحقاً.
+       */
       body:
         stage === 'expired'
-          ? `اشتراك «${tenant.tradeName || tenant.name}» منتهٍ. جدّد الاشتراك لتجنب إيقاف نقاط البيع والمتجر.`
-          : `«${tenant.tradeName || tenant.name}» — تاريخ الانتهاء ${new Date(tenant.subscriptionExpiresAt).toLocaleDateString('ar-EG')}. جدّد الآن وتجنب التوقف.`,
+          ? `«${tenant.tradeName || tenant.name}» — انتهت المدة ومتجرك يعمل كالمعتاد. جدّد متى استطعت، ويُسجَّل ما بعد الانتهاء كمبلغ مؤجل يُسدَّد مع التمديد.`
+          : `«${tenant.tradeName || tenant.name}» — تاريخ الانتهاء ${new Date(tenant.subscriptionExpiresAt).toLocaleDateString('ar-EG')}. متجرك لن يتوقف؛ جدّد في الوقت المناسب.`,
       linkTab: 'subscription',
       tenantId: tenant.id,
       dedupeKey: key,

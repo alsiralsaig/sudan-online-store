@@ -6,6 +6,7 @@ import { computeInvoiceTotals, validateInvoiceLine, allocateRefund, previouslyRe
 import { withTenantPosLock, nextSalesInvoiceNumber, nextCreditNoteNumber, actorPerms, tracksStock, maxDiscountPctForActor, discountPolicyViolation } from './posGuard.ts';
 import { normalizeBarcode } from '../lib/barcodeMatch.ts';
 import { db } from './db.ts';
+import { computeSubscription, isPastDue } from './subscriptionPolicy.ts';
 import { query } from './pg.ts';
 import { parseSudaneseSale } from '../lib/sudaneseSpeech.ts';
 import { findUnitInText, priceForUnit, resolveProductBaseUnit } from '../lib/sudaneseUnits.ts';
@@ -4618,13 +4619,50 @@ apiRouter.get('/subscriptions/plans', (req, res) => {
 apiRouter.get('/subscriptions/current', merchantAuthMiddleware, (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const tenant = db.getTenant(authReq.tenantId);
-  const plan = db.getSchema().subscriptionPlans.find((p) => p.id === tenant?.subscriptionPlanId);
-  const payments = db.getSchema().subscriptionPayments.filter((p) => p.tenantId === authReq.tenantId);
+  const schema: any = db.getSchema();
+  const plan = schema.subscriptionPlans.find((p: any) => p.id === tenant?.subscriptionPlanId);
+  const payments = schema.subscriptionPayments.filter((p: any) => p.tenantId === authReq.tenantId);
+  const graceDays = schema.platformSettings?.[0]?.subscriptionGraceDays;
+
+  /*
+   * لا إيقاف عند الانتهاء — الخادم يعيد الحالة والرسالة والمبلغ المؤجل
+   * ليعرضها التاجر بلغة واضحة بدل أن يُفاجأ برقم لاحقاً.
+   */
+  const subscription = computeSubscription(tenant, plan, graceDays);
 
   res.json({
     tenant,
     currentPlan: plan,
     payments,
+    subscription,
+    /** أيام التمديد المتاحة للاختيار (30 افتراضي + 90/180/365) */
+    renewalWindows: [30, 90, 180, 365],
+  });
+});
+
+/**
+ * طلب تمديد من التاجر — **بلا إيقاف سابق**.
+ * يقبل مدة غير 30 يوماً، ويُرجع ما سيُخصم من مبلغ مؤجل مع الاعتماد.
+ */
+apiRouter.post('/subscriptions/request-extension', merchantAuthMiddleware, (req, res) => {
+  const authReq = req as AuthenticatedRequest;
+  const schema: any = db.getSchema();
+  const tenant = db.getTenant(authReq.tenantId);
+  if (!tenant) return res.status(404).json({ error: 'المتجر غير موجود.' });
+  const days = Math.max(1, Math.min(365, Number(req.body?.days) || 30));
+  const plan = schema.subscriptionPlans.find((p: any) => p.id === tenant.subscriptionPlanId);
+  const sub = computeSubscription(tenant, plan, schema.platformSettings?.[0]?.subscriptionGraceDays);
+  const amount = Math.round((Number(plan?.monthlyPriceSdg || 0) / 30) * days);
+  res.json({
+    success: true,
+    days,
+    amountSdg: amount,
+    deferredAmountSdg: sub.deferredAmountSdg,
+    totalDueSdg: amount + sub.deferredAmountSdg,
+    subscription: sub,
+    message: sub.deferredAmountSdg > 0
+      ? `تمديد ${days} يوماً بقيمة ${amount.toLocaleString('en-US')} ج.س، ويُضاف إليه ${sub.deferredAmountSdg.toLocaleString('en-US')} ج.س مؤجلة — والخدمة لم تتوقف.`
+      : `تمديد ${days} يوماً بقيمة ${amount.toLocaleString('en-US')} ج.س.`,
   });
 });
 
@@ -4924,6 +4962,17 @@ apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, re
     return res.status(400).json({ error: 'أرفق صورة إشعار التحويل — لا يمكن اعتماد السداد بدونها.' });
   }
 
+  /*
+   * نظام التمديد بلا إيقاف: نسجّل عدد الأيام المطلوبة، والمبلغ المؤجل الذي
+   * استحقه المتجر لأنه عمل بعد انتهاء المدة — ليخصمه المدير عند الاعتماد
+   * أو يؤجّله بقرار صريح. لا يُمنع التاجر من الإرسال بسبب تأخره.
+   */
+  const schemaForSub: any = db.getSchema();
+  const tenantForSub = db.getTenant(authReq.tenantId);
+  const planForSub = schemaForSub.subscriptionPlans.find((p: any) => p.id === planId);
+  const subNow = computeSubscription(tenantForSub, planForSub, schemaForSub.platformSettings?.[0]?.subscriptionGraceDays);
+  const requestedDays = Math.max(1, Math.min(365, Number(req.body?.days) || 30));
+
   const paymentRecord = {
     id: newId('pay'),
     tenantId: authReq.tenantId,
@@ -4933,6 +4982,8 @@ apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, re
     paymentRef: String(paymentRef || '').trim() || 'بدون مرجع — صورة الإشعار',
     bankTransferSlipUrl: bankTransferSlipUrl || '',
     status: 'pending_review' as const,
+    days: requestedDays,
+    deferredAmountSdg: subNow.deferredAmountSdg,
     submittedAt: new Date().toISOString(),
   };
 
@@ -5356,11 +5407,16 @@ apiRouter.post('/admin/payments/:id/review', adminAuthMiddleware, (req, res) => 
   if (decision === 'approved') {
     const tenant = db.getTenant(payment.tenantId);
     if (tenant) {
-      tenant.subscriptionPlanId = payment.planId;
+      /*
+       * التمديد يبدأ من **أبعد** تاريخ (الانتهاء السابق أو اليوم):
+       * فلا يخسر التاجر يوماً دفعه مقدماً، ولا تُحتسب أيام التأخير مرتين.
+       */
+      const days = Math.max(1, Math.min(365, Number((payment as any).days) || 30));
       const currentExpiry = new Date(tenant.subscriptionExpiresAt).getTime();
-      const baseDate = currentExpiry > Date.now() ? currentExpiry : Date.now();
-      tenant.subscriptionExpiresAt = new Date(baseDate + 30 * 24 * 60 * 60 * 1000).toISOString();
+      const baseDate = Math.max(Number.isFinite(currentExpiry) ? currentExpiry : Date.now(), Date.now());
+      tenant.subscriptionExpiresAt = new Date(baseDate + days * 24 * 60 * 60 * 1000).toISOString();
       tenant.status = 'active';
+      (payment as any).approvedDays = days;
     }
   }
 
@@ -5377,6 +5433,81 @@ apiRouter.post('/admin/payments/:id/review', adminAuthMiddleware, (req, res) => 
   });
 
   res.json({ success: true, payment });
+});
+
+/**
+ * تقرير المتأخرات — «التمديد بلا إيقاف» يعني أن التأخر لا يُكتشف إلا من هنا.
+ * كل متجر منتهٍ يظهر بمبلغه المؤجل وأيام تأخره، والتاجر يبقى يعمل.
+ */
+apiRouter.get('/admin/subscriptions/overdue', adminAuthMiddleware, (req, res) => {
+  const schema: any = db.getSchema();
+  const graceDays = schema.platformSettings?.[0]?.subscriptionGraceDays;
+  const rows = schema.tenants.map((t: any) => {
+    const plan = schema.subscriptionPlans.find((p: any) => p.id === t.subscriptionPlanId);
+    const sub = computeSubscription(t, plan, graceDays);
+    return {
+      tenantId: t.id,
+      tradeName: t.tradeName || t.name,
+      ownerName: t.ownerName || '',
+      phone: t.phone || '',
+      planName: sub.planName,
+      status: t.status,
+      expiresAt: sub.expiresAt,
+      overdueDays: sub.overdueDays,
+      deferredAmountSdg: sub.deferredAmountSdg,
+      state: sub.state,
+      pastDue: isPastDue(t, sub.graceDays),
+    };
+  });
+  const overdue = rows.filter((r: any) => r.state === 'deferred');
+  res.json({
+    graceDays: rows.length ? computeSubscription(schema.tenants[0], null, graceDays).graceDays : graceDays || 7,
+    totals: {
+      overdueTenants: overdue.length,
+      deferredAmountSdg: overdue.reduce((sum: number, r: any) => sum + r.deferredAmountSdg, 0),
+    },
+    rows: overdue.sort((a: any, b: any) => b.overdueDays - a.overdueDays),
+  });
+});
+
+/**
+ * تمديد يدوي/بأثر رجعي من الإدارة — بلا أي إيقاف وفق طلب المالك.
+ * مثال: التاجر حوّل المبلغ قبل أسبوعين ولم يرسل إشعاراً؛ المدير يمدد بالأثر
+ * الرجعي فلا تُحتسب عليه أيام عمل فيها فعلاً.
+ */
+apiRouter.post('/admin/tenants/:id/extend', adminAuthMiddleware, (req, res) => {
+  const tenant = db.getTenant(req.params.id);
+  if (!tenant) return res.status(404).json({ error: 'المنشأة غير موجودة' });
+  const days = Math.max(1, Math.min(365, Number(req.body?.days) || 30));
+  const backdate = Boolean(req.body?.backdate);
+  const current = new Date(tenant.subscriptionExpiresAt).getTime();
+  const base = backdate || !Number.isFinite(current) ? Date.now() : Math.max(current, Date.now());
+  tenant.subscriptionExpiresAt = new Date(base + days * 24 * 60 * 60 * 1000).toISOString();
+  tenant.status = 'active';
+  db.commit();
+  db.logAudit({
+    tenantId: tenant.id,
+    actorId: 'saas_admin',
+    actorName: (req as any).adminName || 'مدير المنصة',
+    action: 'EXTEND_SUBSCRIPTION',
+    entity: 'Tenant',
+    entityId: tenant.id,
+    details: `تمديد ${days} يوماً${backdate ? ' (بأثر رجعي من اليوم)' : ''} — بلا إيقاف`,
+  });
+  res.json({ success: true, subscriptionExpiresAt: tenant.subscriptionExpiresAt, days, backdate });
+});
+
+/** أيام السماح قبل تراكم المبلغ المؤجل (لا علاقة لها بالإيقاف — لا إيقاف). */
+apiRouter.put('/admin/subscriptions/grace', adminAuthMiddleware, (req, res) => {
+  const days = Math.max(0, Math.min(90, Number(req.body?.graceDays)));
+  if (!Number.isFinite(days)) return res.status(400).json({ error: 'أدخل عدد أيام صحيحاً (0–90).' });
+  const schema: any = db.getSchema();
+  if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
+  const row = schema.platformSettings[0] || { id: 'platform' };
+  row.subscriptionGraceDays = days;
+  schema.platformSettings[0] = row;
+  db.commit();
+  res.json({ success: true, graceDays: days });
 });
 
 apiRouter.get('/admin/stats', adminAuthMiddleware, (req, res) => {

@@ -30,6 +30,7 @@ import { ThermalReceiptSettingsView } from './ThermalReceiptSettingsView.tsx';
 import { PromotionsSettingsView } from './PromotionsSettingsView.tsx';
 import { TelegramSettingsView } from './TelegramSettingsView.tsx';
 import { ContactInfoView } from './ContactInfoView.tsx';
+import { OverdueSubscriptionsView } from './OverdueSubscriptionsView.tsx';
 import { PaymentAccountView } from './PaymentAccountView.tsx';
 import { MarketAdsAdminView } from './MarketAdsAdminView.tsx';
 import { MarketAuctionsAdminView } from './MarketAuctionsAdminView.tsx';
@@ -42,10 +43,10 @@ export const CentralAdminView: React.FC = () => {
   /* التبويب الافتراضي: قنوات التنبيه — أول ما يفتح المالك لوحة الإدارة
      بعد إلغاء إشعارات المتصفح يجد مكان ربط تلجرام مباشرة.
      ويمكن فتحه من رابط مباشر: ?app=super_admin&admin=channels */
-  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels' | 'payment_account' | 'contact_info'>(() => {
+  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels' | 'payment_account' | 'contact_info' | 'subscriptions_deferred'>(() => {
     try {
       const fromUrl = new URLSearchParams(location.search).get('admin');
-      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info'];
+      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info', 'subscriptions_deferred'];
       if (fromUrl && allowed.includes(fromUrl)) return fromUrl as any;
     } catch { /* بلا رابط */ }
     return 'channels';
@@ -56,7 +57,7 @@ export const CentralAdminView: React.FC = () => {
   // Notification taps can open a specific admin tab via ?tab=
   useEffect(() => {
     const applyTab = (tab: string) => {
-      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info'];
+      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info', 'subscriptions_deferred'];
       if (allowed.includes(tab)) setActiveTab(tab as any);
     };
     const fromUrl = new URLSearchParams(window.location.search).get('tab');
@@ -211,6 +212,7 @@ export const CentralAdminView: React.FC = () => {
     { id: 'channels', label: 'قنوات التنبيه (تلجرام)', count: null },
     { id: 'payment_account', label: 'حساب سداد الاشتراك', count: null },
     { id: 'contact_info', label: 'أرقام التواصل والشبكات', count: null },
+    { id: 'subscriptions_deferred', label: 'المتأخرات والتمديد', count: null },
     { id: 'merchants', label: 'سجل المنشآت والتجار', count: tenants.length },
     { id: 'payments_queue', label: 'طابور تدقيق السداد', count: payments.filter((p) => p.status === 'pending_review').length },
     { id: 'audit_trail', label: 'سجل التدقيق الأمني الشامل', count: null },
@@ -665,6 +667,8 @@ export const CentralAdminView: React.FC = () => {
       {activeTab === 'promotions' && <PromotionsSettingsView products={products} />}
       {activeTab === 'channels' && <TelegramSettingsView />}
       {activeTab === 'payment_account' && <PaymentAccountView />}
+      {activeTab === 'contact_info' && <ContactInfoView />}
+      {activeTab === 'subscriptions_deferred' && <OverdueSubscriptionsView />}
       {activeTab === 'market_ads' && <MarketAdsAdminView />}
       {activeTab === 'market_auctions' && <MarketAuctionsAdminView />}
       {activeTab === 'tenant_requests' && <TenantApplicationsAdminView />}
