@@ -10622,8 +10622,25 @@ apiRouter.get("/currency/alerts/status", (_req, res) => {
     recentAlerts: db.getRateAlertLog().slice(0, 20)
   });
 });
-apiRouter.get("/integrations/telegram/status", (_req, res) => {
-  res.json({ success: true, ...telegramStatus() });
+var telegramProbeCache = null;
+async function cachedTelegramProbe() {
+  const now = Date.now();
+  if (telegramProbeCache && now - telegramProbeCache.at < 6e4) return telegramProbeCache.value;
+  const value = await probeTelegramToken();
+  telegramProbeCache = { at: now, value };
+  return value;
+}
+apiRouter.get("/integrations/telegram/status", async (_req, res) => {
+  const probe = await cachedTelegramProbe().catch(() => null);
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    success: true,
+    ...telegramStatus(),
+    tokenValid: probe?.valid ?? false,
+    botUsername: probe?.botUsername || null,
+    tokenError: probe?.valid ? null : probe?.error || null,
+    remedy: probe?.valid ? null : probe?.remedy || null
+  });
 });
 apiRouter.get("/admin/telegram/discover", adminAuthMiddleware, async (_req, res) => {
   const result = await discoverChats();

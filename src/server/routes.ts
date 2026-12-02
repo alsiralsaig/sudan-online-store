@@ -3919,8 +3919,34 @@ apiRouter.get('/currency/alerts/status', (_req, res) => {
 });
 
 /** Telegram channel: card-free delivery, so it works without Visa/Mastercard. */
-apiRouter.get('/integrations/telegram/status', (_req, res) => {
-  res.json({ success: true, ...telegramStatus() });
+/**
+ * حالة قناة تلجرام — آمنة للعرض للعامة.
+ * -------------------------------------------------------------------------
+ * `tokenValid` يجيب سؤال المالك بعد /revoke: «هل التوكن الجديد يعمل؟»
+ * نفحصه عبر getMe ونعيد **الحالة فقط** (صالح/غير صالح + اسم البوت) ولا
+ * نُعيد التوكن ولا أي جزء منه. الفحص مخزّن 60 ثانية حتى لا نُرهق تلجرام
+ * إن حدّثت الشاشة مراراً.
+ */
+let telegramProbeCache: { at: number; value: any } | null = null;
+async function cachedTelegramProbe() {
+  const now = Date.now();
+  if (telegramProbeCache && now - telegramProbeCache.at < 60_000) return telegramProbeCache.value;
+  const value = await probeTelegramToken();
+  telegramProbeCache = { at: now, value };
+  return value;
+}
+
+apiRouter.get('/integrations/telegram/status', async (_req, res) => {
+  const probe = await cachedTelegramProbe().catch(() => null);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    ...telegramStatus(),
+    tokenValid: probe?.valid ?? false,
+    botUsername: probe?.botUsername || null,
+    tokenError: probe?.valid ? null : probe?.error || null,
+    remedy: probe?.valid ? null : probe?.remedy || null,
+  });
 });
 
 /** Reads the bot's getUpdates so the owner can copy their chat id. */
