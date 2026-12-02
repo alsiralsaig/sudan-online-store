@@ -50,6 +50,7 @@ import type {
   Tenant,
 } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
+import { ProductImage } from '../Common/ProductImage.tsx';
 import {
   EMPTY_MARKET_RATES,
   loadMarketRates,
@@ -1194,35 +1195,27 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
 
         {/* Products Grid */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 pt-2">
+        {/*
+          * الشبكة: بطاقات أوسع وأقل عدد في الصف على الجوال (عمودان بفاصل
+          * صغير) لأن الصورة هي المعلومة الأهم للبائع — كانت البطاقات
+          * صغيرة والحشو يأكل مساحة الصورة.
+          */}
+        <div className="flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2 pt-2">
           {filteredProducts.map((prod) => (
             <div
               key={prod.id}
               onClick={() => addToCart(prod)}
-              className="bg-white rounded-xl border border-slate-200 hover:border-emerald-500 hover:shadow-md transition-all cursor-pointer p-2.5 flex flex-col justify-between group select-none"
+              /* برواز رفيع: خط واحد فاتح فقط، والصورة تبدأ من حدّ البطاقة */
+              className="bg-white rounded-xl border border-slate-200 overflow-hidden hover:border-emerald-500 hover:shadow-md transition-all cursor-pointer flex flex-col group select-none"
             >
-              <div className="relative aspect-square w-full rounded-lg bg-slate-100 overflow-hidden mb-2">
-                {prod.imageUrl ? (
-                  <img
-                    src={prod.imageUrl}
-                    alt={prod.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">
-                    {prod.name.slice(0, 2)}
-                  </div>
-                )}
-                <span className="absolute bottom-1 left-1 bg-black/60 backdrop-blur-xs text-white text-[10px] px-1.5 py-0.5 rounded">
-                  {prod.unit}
-                </span>
+              <div className="relative">
+                <ProductImage product={prod} />
                 {/*
                   * تعديل/حذف الصنف — stopPropagation ضروري وإلا أُضيف الصنف
                   * إلى السلة عند الضغط على الزر.
                   */}
                 {(onEditProduct || onDeleteProduct) && (
-                  <div className="absolute top-1 left-1 flex items-center gap-1">
+                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
                     {onEditProduct && (
                       <button
                         type="button"
@@ -1247,8 +1240,8 @@ export const PosView: React.FC<PosViewProps> = ({
                 )}
               </div>
 
-              <div>
-                <h4 className="text-xs font-semibold text-slate-900 line-clamp-2 leading-snug mb-1">
+              <div className="p-2">
+                <h4 className="text-[12px] font-semibold text-slate-900 line-clamp-2 leading-snug mb-1">
                   {prod.name}
                 </h4>
                 <div className="flex items-center justify-between gap-1 mt-1">

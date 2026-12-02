@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { StorefrontOrder, Tenant, Branch, Product } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
+import { ProductImage } from '../Common/ProductImage.tsx';
 
 interface StorefrontViewProps {
   tenant: Tenant | null;
@@ -235,33 +236,22 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             </div>
 
             {/* Products Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+            {/*
+              * شبكة المتجر للجمهور: إطار رفيع بين الصور بدل البراواز
+              * الداخلية (حشو + حدود + زوايا) التي كانت تُصغّر صورة المنتج.
+              * تعمل مع كل الأصناف: بقالة، مواد تموينية، تلفونات، أحذية…
+              */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
               {filteredProducts.map((p) => (
                 <div
                   key={p.id}
-                  className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs flex flex-col justify-between hover:shadow-md transition-shadow group"
+                  className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col hover:shadow-md transition-shadow group"
                 >
-                  <div className="aspect-square w-full rounded-lg bg-slate-100 overflow-hidden mb-2 relative">
-                    {p.imageUrl ? (
-                      <img
-                        src={p.imageUrl}
-                        alt={p.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-slate-400 text-sm font-bold">
-                        {p.name.slice(0, 1)}
-                      </div>
-                    )}
-                    <span className="absolute bottom-1 left-1 bg-black/60 text-white text-[10px] px-1.5 py-0.5 rounded">
-                      {p.unit}
-                    </span>
-                  </div>
+                  <ProductImage product={p} />
 
-                  <div>
+                  <div className="p-2">
                     <span className="text-[10px] text-slate-400 block">{p.category}</span>
-                    <h4 className="text-xs font-bold text-slate-900 line-clamp-1 mb-1">{p.name}</h4>
+                    <h4 className="text-xs font-bold text-slate-900 line-clamp-2 leading-snug mb-1">{p.name}</h4>
                     <div className="flex items-center justify-between mt-2">
                       <span className="text-xs font-bold text-emerald-700 font-mono tabular-nums">
                         {p.sellingPriceSdg.toLocaleString()} ج.س
