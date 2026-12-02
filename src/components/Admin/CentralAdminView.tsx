@@ -449,7 +449,33 @@ export const CentralAdminView: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-700">
                       <div>{t.city}</div>
-                      <div className="text-[11px] text-slate-400">{t.phone}</div>
+                      <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                        <span dir="ltr">{t.phone || '— بلا رقم —'}</span>
+                        {/*
+                          تغيير الرقم من الإدارة: للحالات التي فقد فيها التاجر
+                          رقمه ولا يستطيع الدخول لتعديله بنفسه.
+                        */}
+                        <button
+                          onClick={async () => {
+                            const next = window.prompt(
+                              `رقم الهاتف الجديد لـ «${t.name}» (الحالي: ${t.phone || 'لا يوجد'}):`,
+                              t.phone || '',
+                            );
+                            if (!next) return;
+                            try {
+                              const res = await api.changeTenantPhone(t.id, next);
+                              loadAll();
+                              window.alert(`تم تحديث الرقم إلى ${res.phone}.`);
+                            } catch (err: any) {
+                              window.alert(err?.message || 'تعذّر تعديل الرقم.');
+                            }
+                          }}
+                          className="rounded border border-slate-300 bg-white px-1 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+                          title="تغيير رقم هاتف المتجر"
+                        >
+                          تعديل
+                        </button>
+                      </div>
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-800">
                       {t.branchCount} فروع · {t.employeeCount} موظف

@@ -14,6 +14,7 @@ import { CurrenciesView } from './components/Currencies/CurrenciesView.tsx';
 import { BranchesEmployeesView } from './components/BranchesEmployees/BranchesEmployeesView.tsx';
 import { StorefrontView } from './components/Storefront/StorefrontView.tsx';
 import { SubscriptionView } from './components/Subscription/SubscriptionView.tsx';
+import { StoreProfileView } from './components/Merchant/StoreProfileView.tsx';
 import { MerchantAdsView } from './components/Merchant/MerchantAdsView.tsx';
 import { MerchantHomeDashboard } from './components/Merchant/MerchantHomeDashboard.tsx';
 import { SanadContactSection } from './components/Common/SanadContactSection.tsx';
@@ -1087,6 +1088,10 @@ export default function App() {
             products={products}
             onRefresh={loadPrimaryData}
           />
+        )}
+
+        {currentTab === 'store_profile' && (
+          <StoreProfileView tenant={tenant} onRefresh={loadPrimaryData} />
         )}
 
         {currentTab === 'subscription' && (

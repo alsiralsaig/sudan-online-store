@@ -56,6 +56,7 @@ const MERCHANT_NAV: { id: string; label: string }[] = [
   { id: 'store_orders', label: 'طلبات المتجر الإلكتروني' },
   { id: 'my_ads', label: 'إعلاناتي' },
   { id: 'kitchen', label: 'شاشة المطبخ (KDS)' },
+  { id: 'store_profile', label: 'بيانات المتجر والتواصل' },
   { id: 'subscription', label: 'الاشتراك والباقات' },
 ];
 

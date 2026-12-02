@@ -1,0 +1,229 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Phone, MessageCircle, Save, AlertCircle, CheckCircle, Store, MapPin, User } from 'lucide-react';
+import type { Tenant } from '../../types/index.ts';
+import { api } from '../../lib/api.ts';
+import { normalizeSudanPhone, formatSudanPhone, toWhatsAppDigits } from '../../lib/sudanPhone.ts';
+
+/**
+ * «بيانات المتجر والتواصل» — صاحب المتجر يغيّر رقم هاتفه بنفسه.
+ * ---------------------------------------------------------------------------
+ * المشكلة: الرقم يُسجَّل عند إنشاء المتجر، ولا شاشة لتغييره، فالتاجر الذي
+ * يغيّر شريحته يبقى برقم ميت: لا تصله إشعارات التحويل ولا يتصل به أحد.
+ *
+ * القواعد:
+ *   • الرقم يُقبل بأي صيغة (0912… · 912… · +249…) ويُخزَّن موحّداً.
+ *   • لا يُقبل رقم متجر آخر (التحقق في الخادم أيضاً).
+ *   • التغيير فوري ويظهر في المتجر وفي إشعارات التحويل.
+ */
+interface StoreProfileViewProps {
+  tenant: Tenant | null;
+  onRefresh: () => void;
+}
+
+interface FormState {
+  phone: string;
+  whatsapp: string;
+  ownerName: string;
+  tradeName: string;
+  city: string;
+  address: string;
+}
+
+const emptyForm: FormState = { phone: '', whatsapp: '', ownerName: '', tradeName: '', city: '', address: '' };
+
+export const StoreProfileView: React.FC<StoreProfileViewProps> = ({ tenant, onRefresh }) => {
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!tenant) return;
+    setForm({
+      phone: formatSudanPhone(tenant.phone || ''),
+      whatsapp: formatSudanPhone((tenant.settings as any)?.bankakPhone || tenant.phone || ''),
+      ownerName: tenant.ownerName || '',
+      tradeName: tenant.tradeName || tenant.name || '',
+      city: tenant.city || '',
+      address: tenant.address || '',
+    });
+  }, [tenant]);
+
+  const phoneNormalized = useMemo(() => normalizeSudanPhone(form.phone), [form.phone]);
+  const phoneChanged = useMemo(
+    () => phoneNormalized !== null && phoneNormalized !== normalizeSudanPhone(tenant?.phone || ''),
+    [phoneNormalized, tenant?.phone],
+  );
+
+  const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setForm((prev) => ({ ...prev, [k]: e.target.value }));
+    setOk(null);
+    setError(null);
+  };
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setOk(null);
+    if (!phoneNormalized) {
+      setError('اكتب رقم الهاتف بشكل صحيح: 09XXXXXXXX أو +2499XXXXXXXX.');
+      return;
+    }
+    const wa = form.whatsapp.trim() ? normalizeSudanPhone(form.whatsapp) : '';
+    if (form.whatsapp.trim() && !wa) {
+      setError('رقم الواتساب غير صحيح — اتركه فارغاً إن كان نفسه رقم الهاتف.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.updateCurrentTenant({
+        phone: phoneNormalized,
+        ownerName: form.ownerName.trim(),
+        tradeName: form.tradeName.trim(),
+        city: form.city.trim(),
+        address: form.address.trim(),
+        settings: { bankakPhone: wa || phoneNormalized } as any,
+      });
+      setOk(phoneChanged ? 'تم تحديث رقم الهاتف — ستصله عليه إشعارات التحويل والاتصالات.' : 'تم حفظ بيانات المتجر.');
+      onRefresh();
+    } catch (err: any) {
+      setError(err?.message || 'تعذّر الحفظ، حاول مرة أخرى.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-4">
+      <div className="flex items-start gap-2">
+        <Store className="w-5 h-5 text-emerald-700 mt-0.5 shrink-0" />
+        <div>
+          <h2 className="text-base font-bold text-slate-900">بيانات المتجر والتواصل</h2>
+          <p className="text-[11px] text-slate-500">
+            رقم الهاتف يظهر للزبائن وله تُرسل إشعارات التحويل — يمكنك تغييره في أي وقت.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11.5px] font-bold text-rose-800">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> <span>{error}</span>
+        </div>
+      )}
+      {ok && (
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11.5px] font-bold text-emerald-800">
+          <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" /> <span>{ok}</span>
+        </div>
+      )}
+
+      <form onSubmit={save} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="space-y-1.5">
+          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+            <Phone className="w-3.5 h-3.5" /> رقم الهاتف الأساسي
+          </label>
+          <input
+            type="tel"
+            inputMode="tel"
+            dir="ltr"
+            value={form.phone}
+            onChange={set('phone')}
+            placeholder="0912345678"
+            className={`w-full rounded-xl border px-3 py-2 text-left font-mono text-sm ${
+              form.phone && !phoneNormalized ? 'border-rose-300 bg-rose-50' : 'border-slate-300'
+            }`}
+          />
+          <p className="text-[10.5px] text-slate-500">
+            {form.phone && !phoneNormalized
+              ? 'الرقم غير مكتمل — ٩ أرقام بعد الصفر.'
+              : `يُحفظ بصيغة: ${phoneNormalized ? `0${phoneNormalized}` : '0912345678'} · يمكن الكتابة بـ +249 أيضاً.`}
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+            <MessageCircle className="w-3.5 h-3.5" /> رقم الواتساب (إن اختلف)
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="tel"
+              inputMode="tel"
+              dir="ltr"
+              value={form.whatsapp}
+              onChange={set('whatsapp')}
+              placeholder="اتركه فارغاً إن كان نفسه رقم الهاتف"
+              className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-left font-mono text-sm"
+            />
+            {toWhatsAppDigits(form.whatsapp || form.phone) && (
+              <a
+                href={`https://wa.me/${toWhatsAppDigits(form.whatsapp || form.phone)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800"
+              >
+                تجربة الرقم
+              </a>
+            )}
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <User className="w-3.5 h-3.5" /> اسم صاحب المتجر
+            </label>
+            <input
+              type="text"
+              value={form.ownerName}
+              onChange={set('ownerName')}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-700">اسم المتجر التجاري</label>
+            <input
+              type="text"
+              value={form.tradeName}
+              onChange={set('tradeName')}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <MapPin className="w-3.5 h-3.5" /> المدينة
+            </label>
+            <input
+              type="text"
+              value={form.city}
+              onChange={set('city')}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-700">العنوان</label>
+            <input
+              type="text"
+              value={form.address}
+              onChange={set('address')}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+        >
+          <Save className="w-4 h-4" /> {saving ? 'جارٍ الحفظ…' : 'حفظ التغييرات'}
+        </button>
+      </form>
+
+      {phoneChanged && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
+          ستغيّر رقم المتجر من <strong className="font-mono">{formatSudanPhone(tenant?.phone || '')}</strong> إلى{' '}
+          <strong className="font-mono">{form.phone}</strong>. لا يحتاج التغيير موافقة الإدارة، ويُسجَّل في سجل التدقيق.
+        </div>
+      )}
+    </div>
+  );
+};

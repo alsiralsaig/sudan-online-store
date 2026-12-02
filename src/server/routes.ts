@@ -7,6 +7,7 @@ import { withTenantPosLock, nextSalesInvoiceNumber, nextCreditNoteNumber, actorP
 import { normalizeBarcode } from '../lib/barcodeMatch.ts';
 import { db } from './db.ts';
 import { computeSubscription, isPastDue } from './subscriptionPolicy.ts';
+import { normalizeSudanPhone } from '../lib/sudanPhone.ts';
 import { query } from './pg.ts';
 import { parseSudaneseSale } from '../lib/sudaneseSpeech.ts';
 import { findUnitInText, priceForUnit, resolveProductBaseUnit } from '../lib/sudaneseUnits.ts';
@@ -889,14 +890,52 @@ apiRouter.put('/tenants/current', merchantAuthMiddleware, (req, res) => {
   const tenant = db.getTenant(authReq.tenantId);
   if (!tenant) return res.status(404).json({ error: 'المنشأة غير موجودة' });
 
-  const { name, tradeName, phone, city, address, settings } = req.body;
+  const { name, tradeName, phone, ownerName, city, address, settings } = req.body;
+
+  /*
+   * تغيير رقم الهاتف — مسموح لصاحب المتجر في أي وقت (طلب المالك).
+   * سبب التحقق الصارم: الرقم يظهر في المتجر العام، وتُرسل إليه إشعارات
+   * التحويل والتنبيهات. رقم مكسور يعني تاجر لا تصله رسالة ولا يُتصل به.
+   */
+  if (phone !== undefined) {
+    const cleanPhone = normalizeSudanPhone(String(phone));
+    if (!cleanPhone) {
+      return res.status(400).json({
+        error: 'INVALID_PHONE',
+        message: 'رقم الهاتف غير صحيح. اكتبه بصيغة 09XXXXXXXX أو +2499XXXXXXXX (٩ أرقام بعد المقدمة).',
+      });
+    }
+    const duplicate = db
+      .getSchema()
+      .tenants.find((t) => t.id !== tenant.id && normalizeSudanPhone(String(t.phone || '')) === cleanPhone);
+    if (duplicate) {
+      return res.status(409).json({
+        error: 'PHONE_IN_USE',
+        message: 'هذا الرقم مسجّل لمتجر آخر على المنصة. استخدم رقماً مختلفاً أو تواصل مع الدعم.',
+      });
+    }
+    if (cleanPhone !== normalizeSudanPhone(String(tenant.phone || ''))) {
+      (tenant as any).previousPhone = tenant.phone || '';
+      (tenant as any).phoneChangedAt = new Date().toISOString();
+    }
+    tenant.phone = cleanPhone;
+  }
+
+  if (ownerName !== undefined) {
+    const cleanOwner = String(ownerName).trim().slice(0, 80);
+    if (cleanOwner) tenant.ownerName = cleanOwner;
+  }
   if (name) tenant.name = name;
   if (tradeName) tenant.tradeName = tradeName;
-  if (phone) tenant.phone = phone;
   if (city) tenant.city = city;
   if (address) tenant.address = address;
   if (settings) {
-    tenant.settings = { ...tenant.settings, ...settings };
+    /* أرقام واتساب/البنك الخاصة بالمتجر تُنظَّف بنفس المنطق */
+    const nextSettings = { ...settings };
+    if (nextSettings.bankakPhone !== undefined && nextSettings.bankakPhone !== '') {
+      nextSettings.bankakPhone = normalizeSudanPhone(String(nextSettings.bankakPhone)) || '';
+    }
+    tenant.settings = { ...tenant.settings, ...nextSettings };
   }
 
   db.commit();
@@ -907,7 +946,7 @@ apiRouter.put('/tenants/current', merchantAuthMiddleware, (req, res) => {
     action: 'UPDATE_TENANT_SETTINGS',
     entity: 'Tenant',
     entityId: tenant.id,
-    details: 'تحديث بيانات المنشأة وإعدادات الفواتير والطباعة',
+    details: `تحديث بيانات المنشأة وإعدادات الفواتير — الهاتف: ${tenant.phone || '—'}`,
   });
 
   const { merchantCodeHash: _hm, ...safeUpd } = tenant as any;
@@ -5373,6 +5412,38 @@ apiRouter.post('/admin/tenants/:id/merchant-code/clear', adminAuthMiddleware, (r
     details: 'إلغاء رمز دخول المتجر',
   });
   res.json({ success: true });
+});
+
+/**
+ * تغيير رقم هاتف متجر من الإدارة — للحالات التي لا يستطيع فيها التاجر الدخول
+ * (تغيّر رقمه وانقطع اتصاله) أو حين يكون الرقم المسجّل خطأً عند التسجيل.
+ * بلا إيقاف للمتجر، والتغيير يُسجَّل في سجل التدقيق مع الرقم السابق.
+ */
+apiRouter.put('/admin/tenants/:id/phone', adminAuthMiddleware, (req, res) => {
+  const tenant = db.getTenant(req.params.id);
+  if (!tenant) return res.status(404).json({ error: 'المنشأة غير موجودة' });
+  const cleanPhone = normalizeSudanPhone(String(req.body?.phone || ''));
+  if (!cleanPhone) {
+    return res.status(400).json({ error: 'INVALID_PHONE', message: 'رقم غير صحيح — الصيغة: 09XXXXXXXX أو +2499XXXXXXXX.' });
+  }
+  const previous = tenant.phone || '';
+  tenant.phone = cleanPhone;
+  (tenant as any).previousPhone = previous;
+  (tenant as any).phoneChangedAt = new Date().toISOString();
+  (tenant as any).phoneChangedBy = (req as any).adminName || 'مدير المنصة';
+  (tenant.settings as any).receiptHeader = String((tenant.settings as any)?.receiptHeader || '')
+    .replace(/هاتف:\s*[0-9+\s-]+/, `هاتف: ${cleanPhone}`);
+  db.commit();
+  db.logAudit({
+    tenantId: tenant.id,
+    actorId: 'saas_admin',
+    actorName: (req as any).adminName || 'مدير المنصة',
+    action: 'CHANGE_TENANT_PHONE',
+    entity: 'Tenant',
+    entityId: tenant.id,
+    details: `تغيير رقم هاتف المتجر من ${previous || '—'} إلى ${cleanPhone}`,
+  });
+  res.json({ success: true, phone: cleanPhone, previousPhone: previous });
 });
 
 apiRouter.get('/admin/payments', adminAuthMiddleware, (req, res) => {

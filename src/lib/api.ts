@@ -1168,6 +1168,16 @@ class ApiClient {
     });
   }
 
+  /** تغيير رقم هاتف متجر من الإدارة (لاستعادة وصول تاجر فقد رقمه). */
+  public async changeTenantPhone(tenantId: string, phone: string): Promise<{
+    success: boolean; phone: string; previousPhone: string;
+  }> {
+    return this.request(`/admin/tenants/${tenantId}/phone`, {
+      method: 'PUT',
+      body: JSON.stringify({ phone }),
+    });
+  }
+
   /** تقرير المتأخرات (إدارة): من يعمل بلا سداد، وكم المبلغ المؤجل. */
   public async getOverdueSubscriptions(): Promise<{
     graceDays: number;

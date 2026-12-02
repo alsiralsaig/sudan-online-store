@@ -3,15 +3,14 @@ import {
   ArrowLeft, ArrowRight, ArrowRightLeft, BadgeDollarSign, BarChart3, Boxes,
   Building2, ChefHat, Check, ChevronDown, ChevronLeft, ChevronRight, Coins,
   Home, Megaphone, Package, Receipt, ScanSearch, ShoppingBag, ShoppingCart,
-  Truck, Users, Wallet, X,
-} from 'lucide-react';
+  Truck, Users, Wallet, X, PhoneCall } from 'lucide-react';
 import type { Product } from '../../types/index.ts';
 
 type MerchantTab =
   | 'welcome' | 'pos' | 'inventory' | 'sales' | 'reports' | 'shifts'
   | 'purchases_expenses' | 'links' | 'inventory_audit' | 'transfers'
   | 'branches_employees' | 'currencies' | 'store_orders' | 'my_ads'
-  | 'kitchen' | 'subscription';
+  | 'kitchen' | 'subscription' | 'store_profile';
 
 interface Props {
   tenantName?: string;
@@ -38,6 +37,7 @@ const services: { id: MerchantTab; title: string; hint: string; Icon: React.Elem
   { id: 'store_orders', title: 'طلبات المتجر الإلكتروني', hint: 'تابع طلبات الزبائن', Icon: ShoppingBag },
   { id: 'my_ads', title: 'إعلانات متجري', hint: 'إدارة إعلاناتك', Icon: Megaphone },
   { id: 'kitchen', title: 'شاشة المطبخ', hint: 'للمطاعم والمقاهي', Icon: ChefHat },
+  { id: 'store_profile', title: 'بيانات المتجر والتواصل', hint: 'غيّر رقم هاتفك', Icon: PhoneCall },
   { id: 'subscription', title: 'الاشتراك والباقات', hint: 'تفاصيل اشتراكك', Icon: BadgeDollarSign },
   { id: 'welcome', title: 'الرئيسية', hint: 'الرجوع للصفحة الرئيسية', Icon: Home },
 ];

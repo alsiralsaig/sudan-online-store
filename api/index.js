@@ -4622,6 +4622,18 @@ function isPastDue(tenant, graceDays = 7) {
   return Date.now() > t + graceDays * 24 * 60 * 60 * 1e3;
 }
 
+// src/lib/sudanPhone.ts
+function normalizeSudanPhone(input) {
+  if (!input) return null;
+  const latin = String(input).replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
+  let digits = latin.replace(/[^0-9]/g, "");
+  if (digits.startsWith("00249")) digits = digits.slice(5);
+  else if (digits.startsWith("249")) digits = digits.slice(3);
+  if (digits.startsWith("0") && digits.length === 10) digits = digits.slice(1);
+  if (!/^9\d{8}$/.test(digits)) return null;
+  return digits;
+}
+
 // src/server/routes.ts
 init_pg();
 
@@ -8217,14 +8229,42 @@ apiRouter.put("/tenants/current", merchantAuthMiddleware, (req, res) => {
   const authReq = req;
   const tenant = db.getTenant(authReq.tenantId);
   if (!tenant) return res.status(404).json({ error: "\u0627\u0644\u0645\u0646\u0634\u0623\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
-  const { name, tradeName, phone, city, address, settings } = req.body;
+  const { name, tradeName, phone, ownerName, city, address, settings } = req.body;
+  if (phone !== void 0) {
+    const cleanPhone = normalizeSudanPhone(String(phone));
+    if (!cleanPhone) {
+      return res.status(400).json({
+        error: "INVALID_PHONE",
+        message: "\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D. \u0627\u0643\u062A\u0628\u0647 \u0628\u0635\u064A\u063A\u0629 09XXXXXXXX \u0623\u0648 +2499XXXXXXXX (\u0669 \u0623\u0631\u0642\u0627\u0645 \u0628\u0639\u062F \u0627\u0644\u0645\u0642\u062F\u0645\u0629)."
+      });
+    }
+    const duplicate = db.getSchema().tenants.find((t) => t.id !== tenant.id && normalizeSudanPhone(String(t.phone || "")) === cleanPhone);
+    if (duplicate) {
+      return res.status(409).json({
+        error: "PHONE_IN_USE",
+        message: "\u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645 \u0645\u0633\u062C\u0651\u0644 \u0644\u0645\u062A\u062C\u0631 \u0622\u062E\u0631 \u0639\u0644\u0649 \u0627\u0644\u0645\u0646\u0635\u0629. \u0627\u0633\u062A\u062E\u062F\u0645 \u0631\u0642\u0645\u0627\u064B \u0645\u062E\u062A\u0644\u0641\u0627\u064B \u0623\u0648 \u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u062F\u0639\u0645."
+      });
+    }
+    if (cleanPhone !== normalizeSudanPhone(String(tenant.phone || ""))) {
+      tenant.previousPhone = tenant.phone || "";
+      tenant.phoneChangedAt = (/* @__PURE__ */ new Date()).toISOString();
+    }
+    tenant.phone = cleanPhone;
+  }
+  if (ownerName !== void 0) {
+    const cleanOwner = String(ownerName).trim().slice(0, 80);
+    if (cleanOwner) tenant.ownerName = cleanOwner;
+  }
   if (name) tenant.name = name;
   if (tradeName) tenant.tradeName = tradeName;
-  if (phone) tenant.phone = phone;
   if (city) tenant.city = city;
   if (address) tenant.address = address;
   if (settings) {
-    tenant.settings = { ...tenant.settings, ...settings };
+    const nextSettings = { ...settings };
+    if (nextSettings.bankakPhone !== void 0 && nextSettings.bankakPhone !== "") {
+      nextSettings.bankakPhone = normalizeSudanPhone(String(nextSettings.bankakPhone)) || "";
+    }
+    tenant.settings = { ...tenant.settings, ...nextSettings };
   }
   db.commit();
   db.logAudit({
@@ -8234,7 +8274,7 @@ apiRouter.put("/tenants/current", merchantAuthMiddleware, (req, res) => {
     action: "UPDATE_TENANT_SETTINGS",
     entity: "Tenant",
     entityId: tenant.id,
-    details: "\u062A\u062D\u062F\u064A\u062B \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0646\u0634\u0623\u0629 \u0648\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0641\u0648\u0627\u062A\u064A\u0631 \u0648\u0627\u0644\u0637\u0628\u0627\u0639\u0629"
+    details: `\u062A\u062D\u062F\u064A\u062B \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0646\u0634\u0623\u0629 \u0648\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0641\u0648\u0627\u062A\u064A\u0631 \u2014 \u0627\u0644\u0647\u0627\u062A\u0641: ${tenant.phone || "\u2014"}`
   });
   const { merchantCodeHash: _hm, ...safeUpd } = tenant;
   res.json({ success: true, tenant: safeUpd });
@@ -11924,6 +11964,31 @@ apiRouter.post("/admin/tenants/:id/merchant-code/clear", adminAuthMiddleware, (r
     details: "\u0625\u0644\u063A\u0627\u0621 \u0631\u0645\u0632 \u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u062A\u062C\u0631"
   });
   res.json({ success: true });
+});
+apiRouter.put("/admin/tenants/:id/phone", adminAuthMiddleware, (req, res) => {
+  const tenant = db.getTenant(req.params.id);
+  if (!tenant) return res.status(404).json({ error: "\u0627\u0644\u0645\u0646\u0634\u0623\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+  const cleanPhone = normalizeSudanPhone(String(req.body?.phone || ""));
+  if (!cleanPhone) {
+    return res.status(400).json({ error: "INVALID_PHONE", message: "\u0631\u0642\u0645 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D \u2014 \u0627\u0644\u0635\u064A\u063A\u0629: 09XXXXXXXX \u0623\u0648 +2499XXXXXXXX." });
+  }
+  const previous = tenant.phone || "";
+  tenant.phone = cleanPhone;
+  tenant.previousPhone = previous;
+  tenant.phoneChangedAt = (/* @__PURE__ */ new Date()).toISOString();
+  tenant.phoneChangedBy = req.adminName || "\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0646\u0635\u0629";
+  tenant.settings.receiptHeader = String(tenant.settings?.receiptHeader || "").replace(/هاتف:\s*[0-9+\s-]+/, `\u0647\u0627\u062A\u0641: ${cleanPhone}`);
+  db.commit();
+  db.logAudit({
+    tenantId: tenant.id,
+    actorId: "saas_admin",
+    actorName: req.adminName || "\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0646\u0635\u0629",
+    action: "CHANGE_TENANT_PHONE",
+    entity: "Tenant",
+    entityId: tenant.id,
+    details: `\u062A\u063A\u064A\u064A\u0631 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641 \u0627\u0644\u0645\u062A\u062C\u0631 \u0645\u0646 ${previous || "\u2014"} \u0625\u0644\u0649 ${cleanPhone}`
+  });
+  res.json({ success: true, phone: cleanPhone, previousPhone: previous });
 });
 apiRouter.get("/admin/payments", adminAuthMiddleware, (req, res) => {
   const payments = db.getSchema().subscriptionPayments.map((p) => {
