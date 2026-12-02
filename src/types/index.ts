@@ -448,7 +448,8 @@ export interface PosPrinterSettings {
   networkIp?: string;
   networkPort?: number;
   autoPrintOnSale: boolean;
-  paperWidth: '80mm' | '58mm';
+  /** a4 = فاتورة ورق كامل (طباعة/PDF من الجوال) — 58/80 = ورق حراري */
+  paperWidth: '80mm' | '58mm' | 'a4';
   printCopies: number;
 }
 

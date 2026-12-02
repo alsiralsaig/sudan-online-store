@@ -263,6 +263,11 @@ export async function executePosPrint(
     return printViaAndroidBridge(escposLines, printerSettings);
   }
 
+  /* مقاس الورق قبل أي طباعة متصفح (وإلا خرجت على A4 بخلفية داكنة) */
+  applyPrintPageSize(printerSettings);
+  window.addEventListener('afterprint', clearPrintPageSize, { once: true });
+  setTimeout(clearPrintPageSize, 60_000);
+
   // 1. Web Bluetooth Direct ESC/POS Printer
   if (printerSettings.printerType === 'bluetooth') {
     if (!('bluetooth' in navigator)) {
@@ -328,4 +333,40 @@ export async function executePosPrint(
     method: 'browser',
     message: 'تم فتح نافذة الطباعة بنجاح.',
   };
+}
+
+/**
+ * ضبط مقاس الورق قبل الطباعة.
+ * ---------------------------------------------------------------------------
+ * كان مقاس الصفحة ثابتاً 80mm في CSS، فيعرض «طباعة أندرويد» ورق A4 فتخرج
+ * الفاتورة صغيرة في زاوية ورقة كبيرة (وأحياناً ٣ صفحات فارغة). هنا نضبط
+ * `@page` و`--sanad-print-width` حسب اختيار التاجر، ونُنظّف بعد الطباعة.
+ */
+export function applyPrintPageSize(settings: PosPrinterSettings): void {
+  if (typeof document === 'undefined') return;
+  const paper =
+    settings.paperWidth === '58mm' ? '58mm' : settings.paperWidth === 'a4' ? 'A4' : '80mm';
+  const root = document.documentElement;
+  root.style.setProperty('--sanad-print-page', paper === 'A4' ? 'A4 portrait' : `${paper} auto`);
+  root.style.setProperty('--sanad-print-width', paper === 'A4' ? '100%' : paper);
+
+  /* @page لا يقبل var في كل المتصفحات — نضيف قاعدة صريحة مؤقتة */
+  let tag = document.getElementById('sanad-print-page') as HTMLStyleElement | null;
+  if (!tag) {
+    tag = document.createElement('style');
+    tag.id = 'sanad-print-page';
+    document.head.appendChild(tag);
+  }
+  tag.textContent =
+    paper === 'A4'
+      ? '@page { size: A4 portrait; margin: 10mm; }'
+      : `@page { size: ${paper} auto; margin: 0; } #printable-receipt { width: ${paper} !important; max-width: ${paper} !important; }`;
+}
+
+export function clearPrintPageSize(): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.style.removeProperty('--sanad-print-page');
+  root.style.removeProperty('--sanad-print-width');
+  document.getElementById('sanad-print-page')?.remove();
 }

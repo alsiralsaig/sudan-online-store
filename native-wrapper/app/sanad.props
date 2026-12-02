@@ -1,8 +1,8 @@
-appId=com.sanad.merchant
-appKey=merchant
-versionCode=8
+appId=sd.sanad.admin
+appKey=admin
+versionCode=2
 versionName=1.4.0
 host=sudan-online-store-eta.vercel.app
-startUrl=https://sudan-online-store-eta.vercel.app/?app=merchant
-theme=#047857
-uaTag=SanadWrapper
+startUrl=https://sudan-online-store-eta.vercel.app/?app=super_admin
+theme=%23111827
+uaTag=SanadPlatformAdmin

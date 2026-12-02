@@ -54,27 +54,48 @@
   }
 }
 
-/* Thermal receipt printing styling */
+/* ==========================================================================
+   طباعة الفاتورة الحرارية من المتصفح / غلاف أندرويد
+   --------------------------------------------------------------------------
+   المشكلة التي ظهرت في إنتاج PDF من الجوال: نصف الورقة كان **أخضر داكن**.
+   السبب: خلفية <html> في index.html خضراء (شاشة الإقلاع)، وكانت قاعدة
+   الإخفاء تُخفي العناصر فقط ولا تُبيّض الصفحة، فيُطبع لون الخلفية مع الفاتورة.
+   الحل: تبييض html/body صراحةً وقت الطباعة، وإلغاء أي صورة/لون خلفية.
+   ========================================================================== */
 @media print {
+  html,
+  html body {
+    background: #fff !important;
+    background-image: none !important;
+    color-scheme: light !important;
+  }
   body * {
     visibility: hidden;
   }
   #printable-receipt, #printable-receipt * {
     visibility: visible;
   }
+  /*
+   * الإيصال يُثبَّت أعلى الصفحة بعرض الورق الحراري. القيمة الافتراضية 80mm
+   * ويستبدلها الكود عند الطباعة حسب إعداد «عرض ورق الفاتورة» (58/80/A4).
+   */
   #printable-receipt {
     position: absolute;
     left: 0;
     top: 0;
-    width: 80mm;
+    width: var(--sanad-print-width, 80mm);
+    max-width: var(--sanad-print-width, 80mm);
     margin: 0;
-    padding: 8px;
+    padding: 4px;
     font-size: 12px;
     color: #000;
-    background: #fff;
+    background: #fff !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
   }
   @page {
-    size: 80mm auto;
+    size: var(--sanad-print-page, 80mm auto);
     margin: 0;
   }
 }

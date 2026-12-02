@@ -400,12 +400,13 @@ export const PosPrinterModal: React.FC<PosPrinterModalProps> = ({ isOpen, onClos
               <select
                 value={settings.paperWidth}
                 onChange={(e) =>
-                  setSettings({ ...settings, paperWidth: e.target.value as '80mm' | '58mm' })
+                  setSettings({ ...settings, paperWidth: e.target.value as '80mm' | '58mm' | 'a4' })
                 }
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white font-semibold"
               >
                 <option value="80mm">80 ملم (طابعات كاشير قياسية - عريض)</option>
                 <option value="58mm">58 ملم (طابعات فواتير صغيرة متنقلة)</option>
+                <option value="a4">ورق A4 كامل (طباعة من الجوال / حفظ PDF)</option>
               </select>
             </div>
 
