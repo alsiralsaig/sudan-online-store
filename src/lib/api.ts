@@ -294,7 +294,20 @@ class ApiClient {
     });
 
     if (!res.ok) {
-      let msg = 'حدث خطأ في استجابة الخادم';
+      /*
+       * الرسالة الافتراضية كانت «حدث خطأ في استجابة الخادم» لكل حالة —
+       * وهي أضعف رسالة ممكنة: لا تقول هل المشكلة في الشبكة أم في الصورة
+       * أم أن المسار غير موجود. الآن تُسمّى الحالة برقمها، فالتاجر يستطيع
+       * أن يقول لنا «504» فنعرف فوراً أنها مهلة لا خطأ إدخال.
+       */
+      let msg =
+        res.status === 504 || res.status === 502
+          ? 'الخادم تأخّر في الرد — تحقق من الاتصال وأعد المحاولة.'
+          : res.status === 413
+          ? 'الملف أكبر من المسموح — أعد التصوير بجودة أقل.'
+          : res.status === 404
+          ? 'الخدمة غير متوفرة في هذه النسخة من الخادم — أبلغ الدعم.'
+          : `تعذّر إتمام الطلب (رمز ${res.status}) — أعد المحاولة.`;
       try {
         const data = await res.json();
         /*
@@ -1153,6 +1166,25 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  }
+
+  /** جهات الاتصال العامة (أرقام/بريد/شبكات) — تُدار من لوحة الإدارة. */
+  public async getPlatformContact(): Promise<{
+    phones: Array<{ raw: string; display: string; label: string }>;
+    emails: Array<{ address: string; label: string }>;
+    socials: Array<{ key: string; name: string; handle: string; url: string; accent: string; badge: string }>;
+    updatedAt: string | null;
+  }> {
+    return this.request('/platform/contact');
+  }
+
+  /** حفظ جهات الاتصال العامة — إدارة المنصة فقط. */
+  public async savePlatformContact(payload: {
+    phones: Array<{ raw: string; display: string; label: string }>;
+    emails: Array<{ address: string; label: string }>;
+    socials: Array<{ key: string; name: string; handle: string; url: string; accent: string; badge: string }>;
+  }): Promise<{ success: boolean }> {
+    return this.request('/platform/contact', { method: 'PUT', body: JSON.stringify(payload) });
   }
 
   /** رفع صورة إشعار التحويل (مسار مخصص للتاجر). */

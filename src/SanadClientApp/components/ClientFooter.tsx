@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { SanadLogo } from '../../components/Common/SanadLogo.tsx';
 import { SANAD_PHONES, SANAD_EMAILS, SANAD_SOCIALS, telHref, waHref, mailHref } from '../../lib/contact.ts';
+import { usePublicContact } from '../../lib/usePublicContact.ts';
 import { usePwaInstall } from '../../lib/usePwaInstall.ts';
 import type { ClientActiveTab } from '../types.ts';
 
@@ -42,6 +43,8 @@ export const ClientFooter: React.FC<ClientFooterProps> = ({
   loyaltyPoints,
   storeName = 'سند للتجارة ونقاط البيع الذكية',
 }) => {
+  /* أرقام التواصل: المحفوظ في الإدارة أولاً، وإلا الافتراضي المنشور */
+  const contact = usePublicContact();
   const { isInstallable, promptInstall } = usePwaInstall();
 
   // Contact form state
@@ -54,7 +57,7 @@ export const ClientFooter: React.FC<ClientFooterProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [ticketNumber, setTicketNumber] = useState<string | null>(null);
 
-  const socialChannels: SocialChannel[] = SANAD_SOCIALS.map((s) => ({
+  const socialChannels: SocialChannel[] = contact.socials.map((s) => ({
     name: s.name,
     handle: s.handle,
     url: s.url,
@@ -168,7 +171,7 @@ export const ClientFooter: React.FC<ClientFooterProps> = ({
 
             {/* Quick Contact Line */}
             <div className="pt-2 space-y-2 text-xs text-slate-400">
-              {SANAD_PHONES.map((p) => (
+              {contact.phones.map((p) => (
                 <div key={p.raw} className="flex items-center gap-2 flex-wrap">
                   <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
                   <a href={telHref(p.raw)} className="font-mono text-white font-bold hover:text-emerald-300" dir="ltr">
@@ -185,7 +188,7 @@ export const ClientFooter: React.FC<ClientFooterProps> = ({
                   <span className="text-[10px] text-slate-500">{p.label}</span>
                 </div>
               ))}
-              {SANAD_EMAILS.map((e) => (
+              {contact.emails.map((e) => (
                 <div key={e.address} className="flex items-center gap-1.5">
                   <Mail className="w-4 h-4 text-teal-400 shrink-0" />
                   <a href={mailHref(e.address)} className="font-mono text-white hover:text-teal-300" dir="ltr">

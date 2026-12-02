@@ -1434,9 +1434,9 @@ var INITIAL_TENANTS = [
       zatcaQrEnabled: true,
       taxNumber: "1004892348",
       commercialRegNo: "SD-KHT-2021-998",
-      bankakAccount: "2498765",
+      bankakAccount: "",
       bankakAccountName: "\u0634\u0631\u0643\u0629 \u0627\u0644\u0631\u0648\u0627\u062F \u0644\u0644\u062A\u062C\u0627\u0631\u0629",
-      bankakPhone: "0912345678",
+      bankakPhone: "",
       costingMethod: "weighted_average",
       vatEnabled: true,
       defaultVatPct: 15,
@@ -1468,9 +1468,14 @@ var INITIAL_TENANTS = [
       zatcaQrEnabled: true,
       taxNumber: "2005991823",
       commercialRegNo: "SD-PSD-2023-412",
-      bankakAccount: "3109844",
-      bankakAccountName: "\u0628\u0648\u062A\u064A\u0643 \u0627\u0644\u0646\u064A\u0644",
-      bankakPhone: "0928887777",
+      /*
+       * لا رقم حساب في بذرة العرض: «3109844» ظهر لأصحاب المتاجر الحقيقيين
+       * في نافذة الدفع كأنه حساب المتجر (شكوى المالك) — لأن المتجر التجريبي
+       * يزرع الحقل في القاعدة، والواجهة تعرضه متى كان موجوداً. الحقل فارغ.
+       */
+      bankakAccount: "",
+      bankakAccountName: "",
+      bankakPhone: "",
       costingMethod: "fifo",
       vatEnabled: true,
       defaultVatPct: 15,
@@ -2311,7 +2316,7 @@ var INITIAL_ALBANDAR_SHOWROOMS = [
     rating: 4.9,
     listingsCount: 28,
     bio: "\u0645\u0639\u0631\u0636 \u0645\u0639\u062A\u0645\u062F \u0644\u0628\u064A\u0639 \u0648\u0634\u0631\u0627\u0621 \u0643\u0627\u0641\u0629 \u0623\u0646\u0648\u0627\u0639 \u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A\u060C \u0627\u0644\u0628\u0643\u0627\u0633\u064A\u060C \u0627\u0644\u0631\u0643\u0634\u0627\u062A \u0648\u0627\u0644\u0634\u0627\u062D\u0646\u0627\u062A \u0648\u0627\u0631\u062F \u0627\u0644\u062E\u0644\u064A\u062C \u0648\u0627\u0644\u0648\u0643\u064A\u0644.",
-    bankakAccount: "2847591"
+    bankakAccount: ""
   },
   {
     id: "shw_alrowad",
@@ -2328,7 +2333,7 @@ var INITIAL_ALBANDAR_SHOWROOMS = [
     rating: 4.8,
     listingsCount: 45,
     bio: "\u0648\u0643\u0644\u0627\u0621 \u0643\u0628\u0631\u0649 \u0627\u0644\u0634\u0631\u0643\u0627\u062A \u0627\u0644\u063A\u0630\u0627\u0626\u064A\u0629 (\u0643\u0646\u0627\u0646\u0629\u060C \u0635\u0628\u0627\u062D\u060C \u0633\u064A\u0642\u0627\u060C \u0627\u0644\u063A\u0632\u0627\u0644\u062A\u064A\u0646) - \u0628\u064A\u0639 \u062C\u0645\u0644\u0629 \u0648\u062A\u062C\u0632\u0626\u0629 \u0644\u0643\u0627\u0641\u0629 \u0648\u0644\u0627\u064A\u0627\u062A \u0627\u0644\u0633\u0648\u062F\u0627\u0646.",
-    bankakAccount: "1982736",
+    bankakAccount: "",
     tenantSlug: "alrowad-co"
   },
   {
@@ -2346,7 +2351,7 @@ var INITIAL_ALBANDAR_SHOWROOMS = [
     rating: 4.9,
     listingsCount: 34,
     bio: "\u0623\u062D\u062F\u062B \u0627\u0644\u0647\u0648\u0627\u062A\u0641 \u0627\u0644\u0630\u0643\u064A\u0629\u060C \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631\u060C \u0648\u0645\u0646\u0638\u0648\u0645\u0627\u062A \u0627\u0644\u0637\u0627\u0642\u0629 \u0627\u0644\u0634\u0645\u0633\u064A\u0629 \u0627\u0644\u0647\u062C\u064A\u0646\u0629 \u0648\u0627\u0644\u0628\u0637\u0627\u0631\u064A\u0627\u062A \u0639\u0627\u0644\u064A\u0629 \u0627\u0644\u0643\u0641\u0627\u0621\u0629.",
-    bankakAccount: "3109482"
+    bankakAccount: ""
   },
   {
     id: "shw_gedaref_crops",
@@ -2363,7 +2368,7 @@ var INITIAL_ALBANDAR_SHOWROOMS = [
     rating: 4.7,
     listingsCount: 19,
     bio: "\u062A\u0648\u0631\u064A\u062F \u0648\u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0633\u0645\u0633\u0645 \u0627\u0644\u0623\u0628\u064A\u0636 \u0648\u0627\u0644\u0623\u062D\u0645\u0631\u060C \u0627\u0644\u0635\u0645\u063A \u0627\u0644\u0639\u0631\u0628\u064A\u060C \u0627\u0644\u0641\u0648\u0644 \u0627\u0644\u0633\u0648\u062F\u0627\u0646\u064A \u0648\u0627\u0644\u0645\u0648\u0627\u0634\u064A \u0627\u0644\u062D\u064A\u0629 \u0628\u0623\u0633\u0639\u0627\u0631 \u0627\u0644\u0628\u0648\u0631\u0635\u0629.",
-    bankakAccount: "4452109"
+    bankakAccount: ""
   }
 ];
 var INITIAL_ALBANDAR_LISTINGS = [
@@ -2388,7 +2393,7 @@ var INITIAL_ALBANDAR_LISTINGS = [
     featured: true,
     createdAt: new Date(Date.now() - 3 * 3600 * 1e3).toISOString(),
     locationDetails: "\u062D\u064A \u0627\u0644\u0645\u0637\u0627\u0631 - \u0634\u0627\u0631\u0639 \u062F\u064A\u0645 \u0633\u0648\u0627\u0643\u0646 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
-    bankakAccount: "2847591"
+    bankakAccount: ""
   },
   {
     id: "alb_car_02",
@@ -2411,7 +2416,7 @@ var INITIAL_ALBANDAR_LISTINGS = [
     featured: true,
     createdAt: new Date(Date.now() - 7 * 3600 * 1e3).toISOString(),
     locationDetails: "\u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0635\u0646\u0627\u0639\u064A\u0629 - \u0627\u0644\u0642\u0636\u0627\u0631\u0641",
-    bankakAccount: "1982736"
+    bankakAccount: ""
   },
   {
     id: "alb_elec_01",
@@ -2434,7 +2439,7 @@ var INITIAL_ALBANDAR_LISTINGS = [
     featured: true,
     createdAt: new Date(Date.now() - 12 * 3600 * 1e3).toISOString(),
     locationDetails: "\u0627\u0644\u0633\u0648\u0642 \u0627\u0644\u0643\u0628\u064A\u0631 - \u0639\u0645\u0627\u0631\u0629 \u0627\u0644\u0633\u0644\u0627\u0645",
-    bankakAccount: "3109482"
+    bankakAccount: ""
   },
   {
     id: "alb_prop_01",
@@ -2501,7 +2506,7 @@ var INITIAL_ALBANDAR_LISTINGS = [
     featured: true,
     createdAt: new Date(Date.now() - 8 * 3600 * 1e3).toISOString(),
     locationDetails: "\u0633\u0648\u0642 \u0639\u0637\u0628\u0631\u0629 \u0627\u0644\u0643\u0628\u064A\u0631 - \u0645\u062C\u0645\u0639 \u0627\u0644\u0631\u0648\u0627\u062F",
-    bankakAccount: "1982736"
+    bankakAccount: ""
   },
   {
     id: "alb_elec_02",
@@ -11291,6 +11296,56 @@ apiRouter.get("/subscriptions/current", merchantAuthMiddleware, (req, res) => {
     payments
   });
 });
+apiRouter.get("/platform/contact", (req, res) => {
+  const s = db.getSchema().platformSettings?.[0] || {};
+  const out = {
+    phones: Array.isArray(s.contactPhones) ? s.contactPhones : [],
+    emails: Array.isArray(s.contactEmails) ? s.contactEmails : [],
+    socials: Array.isArray(s.contactSocials) ? s.contactSocials : [],
+    updatedAt: s.contactUpdatedAt || null
+  };
+  res.setHeader("Cache-Control", "no-store");
+  res.json(out);
+});
+apiRouter.put("/platform/contact", adminAuthMiddleware, (req, res) => {
+  const { phones, emails, socials } = req.body || {};
+  const cleanPhones = (Array.isArray(phones) ? phones : []).map((p) => ({
+    raw: String(p?.raw || "").replace(/[^0-9]/g, "").slice(0, 15),
+    display: String(p?.display || p?.raw || "").trim().slice(0, 30),
+    label: String(p?.label || "").trim().slice(0, 40)
+  })).filter((p) => p.raw.length >= 9).slice(0, 6);
+  const cleanEmails = (Array.isArray(emails) ? emails : []).map((e) => ({
+    address: String(e?.address || "").trim().slice(0, 120),
+    label: String(e?.label || "").trim().slice(0, 40)
+  })).filter((e) => /.+@.+\..+/.test(e.address)).slice(0, 6);
+  const cleanSocials = (Array.isArray(socials) ? socials : []).map((s2) => ({
+    key: String(s2?.key || "").trim().slice(0, 20),
+    name: String(s2?.name || "").trim().slice(0, 40),
+    handle: String(s2?.handle || "").trim().slice(0, 60),
+    url: String(s2?.url || "").trim().slice(0, 300),
+    accent: String(s2?.accent || "text-slate-600").slice(0, 40),
+    badge: String(s2?.badge || "").trim().slice(0, 40)
+  })).filter((x) => /^https?:\/\//.test(x.url)).slice(0, 10);
+  const schema = db.getSchema();
+  if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
+  const row = schema.platformSettings[0] || { id: "platform" };
+  row.contactPhones = cleanPhones;
+  row.contactEmails = cleanEmails;
+  row.contactSocials = cleanSocials;
+  row.contactUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  schema.platformSettings[0] = row;
+  db.commit();
+  db.logAudit({
+    tenantId: "platform",
+    actorId: "admin",
+    actorName: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0646\u0635\u0629",
+    action: "UPDATE_PLATFORM_CONTACT",
+    entity: "PlatformSettings",
+    entityId: "platform",
+    details: `\u062A\u062D\u062F\u064A\u062B \u062C\u0647\u0627\u062A \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0627\u0644\u0639\u0627\u0645\u0629 (${cleanPhones.length} \u0647\u0627\u062A\u0641\u0627\u064B\u060C ${cleanEmails.length} \u0628\u0631\u064A\u062F\u0627\u064B)`
+  });
+  res.json({ success: true, phones: cleanPhones, emails: cleanEmails, socials: cleanSocials });
+});
 apiRouter.get("/subscriptions/payment-details", (_req, res) => {
   upgradeLegacyPaymentSettings();
   const s = db.getSchema().platformSettings?.[0] || {};
@@ -11349,7 +11404,52 @@ apiRouter.put("/subscriptions/payment-account", adminAuthMiddleware, (req, res) 
 });
 var LEGACY_ACCOUNT_NUMBERS = /* @__PURE__ */ new Set(["9918234", "1982736"]);
 var LEGACY_PHONES = /* @__PURE__ */ new Set(["0912000099", "9918234"]);
+var DEMO_BANKAK_ACCOUNTS = /* @__PURE__ */ new Set(["3109844", "1982736", "2498765", "2847591", "3109482", "4452109", "9918234"]);
+var DEMO_BANKAK_PHONES = /* @__PURE__ */ new Set(["0928887777", "0912345678", "0912000099"]);
+var pruneDemoTenantBankak = () => {
+  const schema = db.getSchema();
+  if (schema.__demoBankakPrunedAt) return 0;
+  let cleared = 0;
+  for (const t of schema.tenants || []) {
+    const acc = String(t?.settings?.bankakAccount || "");
+    const phone = String(t?.settings?.bankakPhone || "");
+    if (DEMO_BANKAK_ACCOUNTS.has(acc) || DEMO_BANKAK_ACCOUNTS.has(phone)) {
+      t.settings.bankakAccount = "";
+      if (DEMO_BANKAK_ACCOUNTS.has(String(t.settings.bankakAccountName || ""))) t.settings.bankakAccountName = "";
+      cleared += 1;
+    }
+    if (DEMO_BANKAK_PHONES.has(phone)) {
+      t.settings.bankakPhone = "";
+      cleared += 1;
+    }
+  }
+  for (const l of [...schema.albandarListings || [], ...schema.marketAds || []]) {
+    if (DEMO_BANKAK_ACCOUNTS.has(String(l?.bankakAccount || ""))) {
+      l.bankakAccount = "";
+      cleared += 1;
+    }
+    if (DEMO_BANKAK_PHONES.has(String(l?.sellerPhone || ""))) {
+      l.sellerPhone = "";
+      cleared += 1;
+    }
+    if (DEMO_BANKAK_PHONES.has(String(l?.sellerWhatsapp || ""))) {
+      l.sellerWhatsapp = "";
+      cleared += 1;
+    }
+  }
+  schema.__demoBankakPrunedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (cleared > 0) {
+    db.commit();
+    console.log("[payments] demo bankak accounts cleared:", cleared);
+  }
+  return cleared;
+};
 var upgradeLegacyPaymentSettings = () => {
+  try {
+    pruneDemoTenantBankak();
+  } catch (err) {
+    console.warn("[payments] demo bankak prune failed:", err instanceof Error ? err.message : String(err));
+  }
   const schema = db.getSchema();
   if (!Array.isArray(schema.platformSettings) || schema.platformSettings.length === 0) return;
   const row = schema.platformSettings[0];
@@ -11928,15 +12028,22 @@ apiRouter.post("/albandar/publish-product", merchantAuthMiddleware, (req, res) =
     imageUrl: product.imageUrl || "/assets/images/product_sugar_kenana_1792173270044.jpg",
     sellerName: tenant?.tradeName || tenant?.name || "\u0645\u062A\u062C\u0631 \u0645\u0639\u062A\u0645\u062F",
     sellerType: "merchant",
-    sellerPhone: tenant?.phone || "+249912345678",
-    sellerWhatsapp: tenant?.phone || "+249912345678",
+    /* بلا هاتف مخترع: الإعلان بلا رقم أفضل من رقم يخصّ شخصاً آخر */
+    sellerPhone: tenant?.phone || "",
+    sellerWhatsapp: tenant?.phone || "",
     isVerifiedMerchant: true,
     tenantId: authReq.tenantId,
     viewsCount: 15,
     featured: true,
     createdAt: (/* @__PURE__ */ new Date()).toISOString(),
     locationDetails: locationDetails || tenant?.address || tenant?.city,
-    bankakAccount: tenant?.settings.bankakAccount || "1982736"
+    /*
+     * لا رقم افتراضي هنا. كان `'1982736'` رقماً تجريبياً يُكتب في الإعلان
+     * حين لا يكون للتاجر حساب محفوظ، فيظهر للزبون رقم لا يخصّ أحداً ويحوّل
+     * عليه. والحقل نفسه في «بنكك» بنافذة الدفع يعرض 3109844 من البذرة —
+     * كلاهما يجب أن يأتي من إعدادات التاجر فقط، وإن غاب يظهر تنبيه بدل رقم.
+     */
+    bankakAccount: tenant?.settings.bankakAccount || ""
   };
   db.addAlbandarListing(newListing);
   db.logAudit({
@@ -12759,6 +12866,33 @@ apiRouter.post("/media/complete", async (req, res) => {
     res.status(500).json({ error: "UPLOAD_FAILED", message: "\u062A\u0639\u0630\u0631 \u062A\u062C\u0645\u064A\u0639 \u0627\u0644\u0645\u0644\u0641\u060C \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
   }
 });
+apiRouter.post("/pos/upload-slip", merchantAuthMiddleware, async (req, res) => {
+  try {
+    const { dataUrl } = req.body || {};
+    if (typeof dataUrl !== "string" || !/^data:image\//.test(dataUrl)) {
+      return res.status(400).json({ error: "SLIP_REQUIRED", message: "\u0623\u0631\u0641\u0642 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 (JPG \u0623\u0648 PNG)." });
+    }
+    if (dataUrl.length > 6 * 1024 * 1024) {
+      return res.status(413).json({ error: "TOO_LARGE", message: "\u0627\u0644\u0635\u0648\u0631\u0629 \u0643\u0628\u064A\u0631\u0629 \u062C\u062F\u0627\u064B \u2014 \u0623\u0639\u062F \u0627\u0644\u062A\u0635\u0648\u064A\u0631." });
+    }
+    const media = await saveMedia({ dataUrl, kind: "image", private: true });
+    const authReq = req;
+    db.logAudit({
+      tenantId: authReq.tenantId,
+      actorId: authReq.actorId,
+      actorName: authReq.actorName,
+      action: "UPLOAD_SALE_SLIP",
+      entity: "Sale",
+      entityId: media.id || "",
+      details: "\u0631\u0641\u0639 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631 \u062A\u062D\u0648\u064A\u0644 \u0628\u0646\u0643\u064A \u0644\u0641\u0627\u062A\u0648\u0631\u0629 \u0628\u064A\u0639"
+    });
+    res.json({ success: true, ...media });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.code, message: err.message });
+    console.error("[pos] upload-slip failed:", err);
+    res.status(500).json({ error: "UPLOAD_FAILED", message: "\u062A\u0639\u0630\u0651\u0631 \u0631\u0641\u0639 \u0627\u0644\u0635\u0648\u0631\u0629\u060C \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+  }
+});
 apiRouter.get("/pos/sales/:saleId/slip", async (req, res) => {
   try {
     let tenantId = null;
@@ -12793,7 +12927,6 @@ apiRouter.get("/pos/sales/:saleId/slip", async (req, res) => {
     if (!idMatch) return res.status(404).json({ error: "NO_SLIP", message: "\u0647\u0630\u0647 \u0627\u0644\u0641\u0627\u062A\u0648\u0631\u0629 \u0628\u0644\u0627 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631." });
     const media = await getMedia(idMatch[1]);
     if (!media) return res.status(404).json({ error: "NOT_FOUND", message: "\u0627\u0644\u0635\u0648\u0631\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629." });
-    if (media.url) return res.redirect(302, media.url);
     if (media.url) return res.redirect(302, media.url);
     res.setHeader("Content-Type", media.mime || "image/jpeg");
     res.setHeader("Cache-Control", "private, max-age=3600");

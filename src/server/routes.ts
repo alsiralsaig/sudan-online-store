@@ -4642,6 +4642,80 @@ apiRouter.get('/subscriptions/current', merchantAuthMiddleware, (req, res) => {
  * طلب المالك «ممكن للإدارة فقط». حتى هذه النسخة العامة تحتوي أرقام
  * الحساب فقط، ولا تحتوي هاتفاً واحداً.
  */
+/**
+ * جهات الاتصال العامة للمنصة (أرقام + بريد + شبكات).
+ * -------------------------------------------------------------------------
+ * المشكلة التي طلب المالك حلها: أرقامه وبريده وشبكاته مكتوبة في الكود
+ * (`src/lib/contact.ts`)، فتظهر داخل **كل متجر** على المنصة، ولا يمكن
+ * تغييرها إلا بنشر جديد. وقد تنتمي هذه الأرقام لمالك المنصة فقط، لا لكل
+ * تاجر — فالتاجر يحتاج أرقامه هو.
+ *
+ * الحل: تُقرأ من `platformSettings` ومن **إعدادات المتجر** إن كانت له
+ * بياناته، وإلا فالقيمة المنشورة كافتراضي. تُعدَّل من لوحة الإدارة.
+ */
+apiRouter.get('/platform/contact', (req, res) => {
+  const s: any = (db.getSchema() as any).platformSettings?.[0] || {};
+  const out = {
+    phones: Array.isArray(s.contactPhones) ? s.contactPhones : [],
+    emails: Array.isArray(s.contactEmails) ? s.contactEmails : [],
+    socials: Array.isArray(s.contactSocials) ? s.contactSocials : [],
+    updatedAt: s.contactUpdatedAt || null,
+  };
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(out);
+});
+
+/** حفظ جهات الاتصال العامة — إدارة المنصة فقط. */
+apiRouter.put('/platform/contact', adminAuthMiddleware, (req, res) => {
+  const { phones, emails, socials } = req.body || {};
+  const cleanPhones = (Array.isArray(phones) ? phones : [])
+    .map((p: any) => ({
+      raw: String(p?.raw || '').replace(/[^0-9]/g, '').slice(0, 15),
+      display: String(p?.display || p?.raw || '').trim().slice(0, 30),
+      label: String(p?.label || '').trim().slice(0, 40),
+    }))
+    .filter((p: any) => p.raw.length >= 9)
+    .slice(0, 6);
+  const cleanEmails = (Array.isArray(emails) ? emails : [])
+    .map((e: any) => ({
+      address: String(e?.address || '').trim().slice(0, 120),
+      label: String(e?.label || '').trim().slice(0, 40),
+    }))
+    .filter((e: any) => /.+@.+\..+/.test(e.address))
+    .slice(0, 6);
+  const cleanSocials = (Array.isArray(socials) ? socials : [])
+    .map((s2: any) => ({
+      key: String(s2?.key || '').trim().slice(0, 20),
+      name: String(s2?.name || '').trim().slice(0, 40),
+      handle: String(s2?.handle || '').trim().slice(0, 60),
+      url: String(s2?.url || '').trim().slice(0, 300),
+      accent: String(s2?.accent || 'text-slate-600').slice(0, 40),
+      badge: String(s2?.badge || '').trim().slice(0, 40),
+    }))
+    .filter((x: any) => /^https?:\/\//.test(x.url))
+    .slice(0, 10);
+
+  const schema: any = db.getSchema();
+  if (!Array.isArray(schema.platformSettings)) schema.platformSettings = [];
+  const row = schema.platformSettings[0] || { id: 'platform' };
+  row.contactPhones = cleanPhones;
+  row.contactEmails = cleanEmails;
+  row.contactSocials = cleanSocials;
+  row.contactUpdatedAt = new Date().toISOString();
+  schema.platformSettings[0] = row;
+  db.commit();
+  db.logAudit({
+    tenantId: 'platform',
+    actorId: 'admin',
+    actorName: 'مدير المنصة',
+    action: 'UPDATE_PLATFORM_CONTACT',
+    entity: 'PlatformSettings',
+    entityId: 'platform',
+    details: `تحديث جهات الاتصال العامة (${cleanPhones.length} هاتفاً، ${cleanEmails.length} بريداً)`,
+  });
+  res.json({ success: true, phones: cleanPhones, emails: cleanEmails, socials: cleanSocials });
+});
+
 apiRouter.get('/subscriptions/payment-details', (_req, res) => {
   upgradeLegacyPaymentSettings();
   const s: any = (db.getSchema() as any).platformSettings?.[0] || {};
@@ -4726,7 +4800,57 @@ apiRouter.put('/subscriptions/payment-account', adminAuthMiddleware, (req, res) 
  */
 const LEGACY_ACCOUNT_NUMBERS = new Set(['9918234', '1982736']);
 const LEGACY_PHONES = new Set(['0912000099', '9918234']);
+/**
+ * أرقام الحساب التجريبية التي كانت تُزرع في **متاجر التاجر** لا في إعدادات
+ * المنصة. شكوى المالك كانت على `3109844` في نافذة «بنكك» — وهو حساب متجر
+ * العرض. تُمسح مرة واحدة من كل متجر لم يعدّلها صاحبه.
+ */
+const DEMO_BANKAK_ACCOUNTS = new Set(['3109844', '1982736', '2498765', '2847591', '3109482', '4452109', '9918234']);
+const DEMO_BANKAK_PHONES = new Set(['0928887777', '0912345678', '0912000099']);
+
+/**
+ * مسح أرقام الحساب التجريبية من متاجر التاجر (مرة واحدة، بعلامة).
+ * -------------------------------------------------------------------------
+ * لماذا لازم: إصلاح البذرة في الكود لا يُصلح صفوفاً أُنشئت قبل النشر.
+ * فمتجر «بوتيك النيل» الحقيقي — إن وُجد — ما زال يحمل 3109844 في قاعدة
+ * البيانات، ويظهر في نافذة الدفع كأنه حسابه. نمسح الرقم فقط إذا كان من
+ * القائمة المعروفة، ولا نلمس أي رقم أدخله التاجر بنفسه.
+ */
+const pruneDemoTenantBankak = () => {
+  const schema: any = db.getSchema();
+  if (schema.__demoBankakPrunedAt) return 0;
+  let cleared = 0;
+  for (const t of schema.tenants || []) {
+    const acc = String(t?.settings?.bankakAccount || '');
+    const phone = String(t?.settings?.bankakPhone || '');
+    if (DEMO_BANKAK_ACCOUNTS.has(acc) || DEMO_BANKAK_ACCOUNTS.has(phone)) {
+      t.settings.bankakAccount = '';
+      if (DEMO_BANKAK_ACCOUNTS.has(String(t.settings.bankakAccountName || ''))) t.settings.bankakAccountName = '';
+      cleared += 1;
+    }
+    if (DEMO_BANKAK_PHONES.has(phone)) {
+      t.settings.bankakPhone = '';
+      cleared += 1;
+    }
+  }
+  /* إعلانات السوق القديمة تحمل نفس الرقم في حقلها الخاص */
+  for (const l of [...(schema.albandarListings || []), ...(schema.marketAds || [])] as any[]) {
+    if (DEMO_BANKAK_ACCOUNTS.has(String(l?.bankakAccount || ''))) { l.bankakAccount = ''; cleared += 1; }
+    if (DEMO_BANKAK_PHONES.has(String(l?.sellerPhone || ''))) { l.sellerPhone = ''; cleared += 1; }
+    if (DEMO_BANKAK_PHONES.has(String(l?.sellerWhatsapp || ''))) { l.sellerWhatsapp = ''; cleared += 1; }
+  }
+  schema.__demoBankakPrunedAt = new Date().toISOString();
+  if (cleared > 0) {
+    db.commit();
+    console.log('[payments] demo bankak accounts cleared:', cleared);
+  }
+  return cleared;
+};
+
 const upgradeLegacyPaymentSettings = () => {
+  try { pruneDemoTenantBankak(); } catch (err) {
+    console.warn('[payments] demo bankak prune failed:', err instanceof Error ? err.message : String(err));
+  }
   const schema: any = db.getSchema();
   if (!Array.isArray(schema.platformSettings) || schema.platformSettings.length === 0) return;
   const row = schema.platformSettings[0];
@@ -5433,15 +5557,22 @@ apiRouter.post('/albandar/publish-product', merchantAuthMiddleware, (req, res) =
       '/assets/images/product_sugar_kenana_1792173270044.jpg',
     sellerName: tenant?.tradeName || tenant?.name || 'متجر معتمد',
     sellerType: 'merchant' as const,
-    sellerPhone: tenant?.phone || '+249912345678',
-    sellerWhatsapp: tenant?.phone || '+249912345678',
+    /* بلا هاتف مخترع: الإعلان بلا رقم أفضل من رقم يخصّ شخصاً آخر */
+    sellerPhone: tenant?.phone || '',
+    sellerWhatsapp: tenant?.phone || '',
     isVerifiedMerchant: true,
     tenantId: authReq.tenantId,
     viewsCount: 15,
     featured: true,
     createdAt: new Date().toISOString(),
     locationDetails: locationDetails || tenant?.address || tenant?.city,
-    bankakAccount: tenant?.settings.bankakAccount || '1982736',
+    /*
+     * لا رقم افتراضي هنا. كان `'1982736'` رقماً تجريبياً يُكتب في الإعلان
+     * حين لا يكون للتاجر حساب محفوظ، فيظهر للزبون رقم لا يخصّ أحداً ويحوّل
+     * عليه. والحقل نفسه في «بنكك» بنافذة الدفع يعرض 3109844 من البذرة —
+     * كلاهما يجب أن يأتي من إعدادات التاجر فقط، وإن غاب يظهر تنبيه بدل رقم.
+     */
+    bankakAccount: tenant?.settings.bankakAccount || '',
   };
 
   db.addAlbandarListing(newListing);
@@ -6551,6 +6682,48 @@ apiRouter.post('/media/complete', async (req, res) => {
  * كانت مربوطة ببيع يخص المتجر المسجّل دخوله — لا يوجد مفتاح عام يتيح
  * قراءة إشعارات متجر آخر.
  */
+/**
+ * رفع صورة إشعار تحويل **بيع** من الكاشير.
+ * -------------------------------------------------------------------------
+ * الشكوى: زر الكاميرا في نافذة الدفع البنكي يرد «حدث خطأ في استجابة الخادم».
+ * السبب الحقيقي: الواجهة تنادي `/pos/upload-slip` وهذا المسار **لم يُنشأ
+ * أصلاً** — ظننتُ في جلسة سابقة أنه أُضيف. فكل طلب يسقط في 404 من Express،
+ * ثم تكرار المحاولة يستهلك مهلة الدالة (30 ثانية) فيرد Vercel 504.
+ * (الواجهة كانت موجودة، والباك-إند غائب — أسوأ تركيبة: زر يعمل ويبدو سليماً.)
+ *
+ * القواعد: دخول تاجر إلزامي · صور فقط · ملف خاص لا يُقرأ إلا لصاحب البيع
+ * وللإدارة · لا إرسال لتلجرام هنا (الإشعار يُرسل مع حفظ الفاتورة، لأن
+ * الرفع قد يُلغى فلا نُزعج المالك بصورة لم تُعتمد).
+ */
+apiRouter.post('/pos/upload-slip', merchantAuthMiddleware, async (req, res) => {
+  try {
+    const { dataUrl } = req.body || {};
+    if (typeof dataUrl !== 'string' || !/^data:image\//.test(dataUrl)) {
+      return res.status(400).json({ error: 'SLIP_REQUIRED', message: 'أرفق صورة إشعار التحويل (JPG أو PNG).' });
+    }
+    /* حد حجم: صورة كاميرا مضغوطة تكون أقل من ٣ ميجا؛ ما فوقها رفع خاطئ */
+    if (dataUrl.length > 6 * 1024 * 1024) {
+      return res.status(413).json({ error: 'TOO_LARGE', message: 'الصورة كبيرة جداً — أعد التصوير.' });
+    }
+    const media = await saveMedia({ dataUrl, kind: 'image', private: true });
+    const authReq = req as AuthenticatedRequest;
+    db.logAudit({
+      tenantId: authReq.tenantId,
+      actorId: authReq.actorId,
+      actorName: authReq.actorName,
+      action: 'UPLOAD_SALE_SLIP',
+      entity: 'Sale',
+      entityId: media.id || '',
+      details: 'رفع صورة إشعار تحويل بنكي لفاتورة بيع',
+    });
+    res.json({ success: true, ...media });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.code, message: err.message });
+    console.error('[pos] upload-slip failed:', err);
+    res.status(500).json({ error: 'UPLOAD_FAILED', message: 'تعذّر رفع الصورة، حاول مرة أخرى.' });
+  }
+});
+
 apiRouter.get('/pos/sales/:saleId/slip', async (req, res) => {
   try {
     /*
@@ -6589,7 +6762,6 @@ apiRouter.get('/pos/sales/:saleId/slip', async (req, res) => {
     if (!idMatch) return res.status(404).json({ error: 'NO_SLIP', message: 'هذه الفاتورة بلا صورة إشعار.' });
     const media = await getMedia(idMatch[1]);
     if (!media) return res.status(404).json({ error: 'NOT_FOUND', message: 'الصورة غير موجودة.' });
-    if (media.url) return res.redirect(302, media.url);
     if (media.url) return res.redirect(302, media.url);
     res.setHeader('Content-Type', media.mime || 'image/jpeg');
     res.setHeader('Cache-Control', 'private, max-age=3600');

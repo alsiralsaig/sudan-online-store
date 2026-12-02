@@ -1,5 +1,6 @@
 import React from 'react';
 import { Phone, Mail, MessageCircle, ExternalLink } from 'lucide-react';
+import { usePublicContact } from '../../lib/usePublicContact.ts';
 import {
   SANAD_PHONES,
   SANAD_EMAILS,
@@ -62,6 +63,8 @@ export const SanadContactSection: React.FC<Props> = ({
   subtitle = 'نجيك على الواتساب أو نتكلم معاك مباشرة — أي وقت.',
   className = '',
 }) => {
+  /* الأرقام والبريد والشبكات القابلة للتعديل من لوحة الإدارة */
+  const contact = usePublicContact();
   const dark = variant === 'dark';
 
   const card = dark
@@ -91,7 +94,7 @@ export const SanadContactSection: React.FC<Props> = ({
 
       {/* phones: call + whatsapp */}
       <div className="space-y-2">
-        {SANAD_PHONES.map((p) => (
+        {contact.phones.map((p) => (
           <div
             key={p.raw}
             className={`${rowBg} rounded-xl p-2.5 flex items-center justify-between gap-2 flex-wrap`}
@@ -130,7 +133,7 @@ export const SanadContactSection: React.FC<Props> = ({
 
       {/* emails */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-        {SANAD_EMAILS.map((e) => (
+        {contact.emails.map((e) => (
           <a
             key={e.address}
             href={mailHref(e.address)}
@@ -155,7 +158,7 @@ export const SanadContactSection: React.FC<Props> = ({
           <p className={`text-[11px] font-bold ${muted} mb-2`}>تابعنا على:</p>
         )}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {SANAD_SOCIALS.map((s) => (
+          {contact.socials.map((s) => (
             <a
               key={s.key}
               href={s.url}

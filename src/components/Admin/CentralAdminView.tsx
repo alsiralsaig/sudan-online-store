@@ -29,6 +29,7 @@ import { api } from '../../lib/api.ts';
 import { ThermalReceiptSettingsView } from './ThermalReceiptSettingsView.tsx';
 import { PromotionsSettingsView } from './PromotionsSettingsView.tsx';
 import { TelegramSettingsView } from './TelegramSettingsView.tsx';
+import { ContactInfoView } from './ContactInfoView.tsx';
 import { PaymentAccountView } from './PaymentAccountView.tsx';
 import { MarketAdsAdminView } from './MarketAdsAdminView.tsx';
 import { MarketAuctionsAdminView } from './MarketAuctionsAdminView.tsx';
@@ -41,10 +42,10 @@ export const CentralAdminView: React.FC = () => {
   /* التبويب الافتراضي: قنوات التنبيه — أول ما يفتح المالك لوحة الإدارة
      بعد إلغاء إشعارات المتصفح يجد مكان ربط تلجرام مباشرة.
      ويمكن فتحه من رابط مباشر: ?app=super_admin&admin=channels */
-  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels' | 'payment_account'>(() => {
+  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels' | 'payment_account' | 'contact_info'>(() => {
     try {
       const fromUrl = new URLSearchParams(location.search).get('admin');
-      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account'];
+      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info'];
       if (fromUrl && allowed.includes(fromUrl)) return fromUrl as any;
     } catch { /* بلا رابط */ }
     return 'channels';
@@ -55,7 +56,7 @@ export const CentralAdminView: React.FC = () => {
   // Notification taps can open a specific admin tab via ?tab=
   useEffect(() => {
     const applyTab = (tab: string) => {
-      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels'];
+      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info'];
       if (allowed.includes(tab)) setActiveTab(tab as any);
     };
     const fromUrl = new URLSearchParams(window.location.search).get('tab');
@@ -209,6 +210,7 @@ export const CentralAdminView: React.FC = () => {
   const adminNavItems: { id: string; label: string; count: number | null }[] = [
     { id: 'channels', label: 'قنوات التنبيه (تلجرام)', count: null },
     { id: 'payment_account', label: 'حساب سداد الاشتراك', count: null },
+    { id: 'contact_info', label: 'أرقام التواصل والشبكات', count: null },
     { id: 'merchants', label: 'سجل المنشآت والتجار', count: tenants.length },
     { id: 'payments_queue', label: 'طابور تدقيق السداد', count: payments.filter((p) => p.status === 'pending_review').length },
     { id: 'audit_trail', label: 'سجل التدقيق الأمني الشامل', count: null },

@@ -211,9 +211,9 @@ const INITIAL_TENANTS: Tenant[] = [
       zatcaQrEnabled: true,
       taxNumber: '1004892348',
       commercialRegNo: 'SD-KHT-2021-998',
-      bankakAccount: '2498765',
+      bankakAccount: '',
       bankakAccountName: 'شركة الرواد للتجارة',
-      bankakPhone: '0912345678',
+      bankakPhone: '',
       costingMethod: 'weighted_average',
       vatEnabled: true,
       defaultVatPct: 15,
@@ -245,9 +245,14 @@ const INITIAL_TENANTS: Tenant[] = [
       zatcaQrEnabled: true,
       taxNumber: '2005991823',
       commercialRegNo: 'SD-PSD-2023-412',
-      bankakAccount: '3109844',
-      bankakAccountName: 'بوتيك النيل',
-      bankakPhone: '0928887777',
+      /*
+       * لا رقم حساب في بذرة العرض: «3109844» ظهر لأصحاب المتاجر الحقيقيين
+       * في نافذة الدفع كأنه حساب المتجر (شكوى المالك) — لأن المتجر التجريبي
+       * يزرع الحقل في القاعدة، والواجهة تعرضه متى كان موجوداً. الحقل فارغ.
+       */
+      bankakAccount: '',
+      bankakAccountName: '',
+      bankakPhone: '',
       costingMethod: 'fifo',
       vatEnabled: true,
       defaultVatPct: 15,
@@ -1100,7 +1105,7 @@ const INITIAL_ALBANDAR_SHOWROOMS: AlbandarShowroom[] = [
     rating: 4.9,
     listingsCount: 28,
     bio: 'معرض معتمد لبيع وشراء كافة أنواع السيارات، البكاسي، الركشات والشاحنات وارد الخليج والوكيل.',
-    bankakAccount: '2847591',
+    bankakAccount: '',
   },
   {
     id: 'shw_alrowad',
@@ -1117,7 +1122,7 @@ const INITIAL_ALBANDAR_SHOWROOMS: AlbandarShowroom[] = [
     rating: 4.8,
     listingsCount: 45,
     bio: 'وكلاء كبرى الشركات الغذائية (كنانة، صباح، سيقا، الغزالتين) - بيع جملة وتجزئة لكافة ولايات السودان.',
-    bankakAccount: '1982736',
+    bankakAccount: '',
     tenantSlug: 'alrowad-co',
   },
   {
@@ -1135,7 +1140,7 @@ const INITIAL_ALBANDAR_SHOWROOMS: AlbandarShowroom[] = [
     rating: 4.9,
     listingsCount: 34,
     bio: 'أحدث الهواتف الذكية، أجهزة الكمبيوتر، ومنظومات الطاقة الشمسية الهجينة والبطاريات عالية الكفاءة.',
-    bankakAccount: '3109482',
+    bankakAccount: '',
   },
   {
     id: 'shw_gedaref_crops',
@@ -1152,7 +1157,7 @@ const INITIAL_ALBANDAR_SHOWROOMS: AlbandarShowroom[] = [
     rating: 4.7,
     listingsCount: 19,
     bio: 'توريد وتصدير السمسم الأبيض والأحمر، الصمغ العربي، الفول السوداني والمواشي الحية بأسعار البورصة.',
-    bankakAccount: '4452109',
+    bankakAccount: '',
   },
 ];
 
@@ -1178,7 +1183,7 @@ const INITIAL_ALBANDAR_LISTINGS: AlbandarListing[] = [
     featured: true,
     createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
     locationDetails: 'حي المطار - شارع ديم سواكن الرئيسي',
-    bankakAccount: '2847591',
+    bankakAccount: '',
   },
   {
     id: 'alb_car_02',
@@ -1201,7 +1206,7 @@ const INITIAL_ALBANDAR_LISTINGS: AlbandarListing[] = [
     featured: true,
     createdAt: new Date(Date.now() - 7 * 3600 * 1000).toISOString(),
     locationDetails: 'المنطقة الصناعية - القضارف',
-    bankakAccount: '1982736',
+    bankakAccount: '',
   },
   {
     id: 'alb_elec_01',
@@ -1224,7 +1229,7 @@ const INITIAL_ALBANDAR_LISTINGS: AlbandarListing[] = [
     featured: true,
     createdAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
     locationDetails: 'السوق الكبير - عمارة السلام',
-    bankakAccount: '3109482',
+    bankakAccount: '',
   },
   {
     id: 'alb_prop_01',
@@ -1291,7 +1296,7 @@ const INITIAL_ALBANDAR_LISTINGS: AlbandarListing[] = [
     featured: true,
     createdAt: new Date(Date.now() - 8 * 3600 * 1000).toISOString(),
     locationDetails: 'سوق عطبرة الكبير - مجمع الرواد',
-    bankakAccount: '1982736',
+    bankakAccount: '',
   },
   {
     id: 'alb_elec_02',
