@@ -708,6 +708,30 @@ export const CentralAdminView: React.FC = () => {
                 </div>
               </div>
 
+              {/*
+                * صورة إشعار التحويل — خاصة بالإدارة.
+                * تُفتح من هنا لأن جلستك إدارية، وأي رابط خارجي يعطي «متاح
+                * للإدارة فقط». الصورة نفسها تبقى محفوظة دائماً.
+                */}
+              {reviewingPayment.bankTransferSlipUrl ? (
+                <div>
+                  <span className="mb-1 block font-semibold text-slate-700">صورة إشعار التحويل:</span>
+                  <a href={reviewingPayment.bankTransferSlipUrl} target="_blank" rel="noreferrer" className="block">
+                    <img
+                      src={reviewingPayment.bankTransferSlipUrl}
+                      alt="إشعار التحويل"
+                      referrerPolicy="no-referrer"
+                      className="max-h-56 w-full rounded-xl border border-slate-200 object-contain"
+                    />
+                  </a>
+                  <p className="mt-1 text-[10px] text-slate-500">اضغط الصورة لفتحها بالحجم الكامل — لا تُتاح إلا لحساب الإدارة.</p>
+                </div>
+              ) : (
+                <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-bold text-amber-900">
+                  لم تُرفق صورة إشعار مع هذا الطلب.
+                </p>
+              )}
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">القرار الإداري:</label>
                 <div className="grid grid-cols-2 gap-2">

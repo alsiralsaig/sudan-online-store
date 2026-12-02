@@ -60,6 +60,8 @@ export function ensureMediaTable(): Promise<void> {
       // Blob era: the row keeps a public URL and no longer holds the bytes.
       // `data` stays NOT NULL for backwards compatibility, it just becomes ''.
       await client.query(`ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS url text`);
+      // «خاص» = لا يُقرأ إلا لإدارة مسجّلة (إشعارات تحويل الاشتراكات).
+      await client.query(`ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS is_private boolean DEFAULT false`);
       // Slices of a video that is still uploading. Rows are deleted as soon as
       // the upload is stitched together (or swept after a day).
       await client.query(`
@@ -99,6 +101,12 @@ export interface SaveMediaInput {
   dataUrl: string;
   kind: 'image' | 'video';
   ownerPhone?: string;
+  /**
+   * ملف خاص: صور إشعارات التحويل البنكية.
+   * لا يُقرأ من /api/media/:id إلا لطالب مسجّل دخول كإدارة. الصورة نفسها
+   * تبقى محفوظة للأبد — المحمي هو الوصول لا التخزين.
+   */
+  private?: boolean;
 }
 
 export interface SavedMedia {
@@ -170,9 +178,9 @@ export async function saveMedia(input: SaveMediaInput): Promise<SavedMedia> {
 
   const row = mediaRowFor(base64, blobUrl);
   await query(
-    `INSERT INTO ${TABLE} (id, kind, mime, bytes, owner_phone, data, url)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [id, kind, mime, bytes, input.ownerPhone || null, row.data, row.url]
+    `INSERT INTO ${TABLE} (id, kind, mime, bytes, owner_phone, data, url, is_private)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [id, kind, mime, bytes, input.ownerPhone || null, row.data, row.url, input.private === true]
   );
 
   return { id, url: `/api/media/${id}`, mime, bytes, kind };
@@ -344,7 +352,7 @@ function cachePut(id: string, value: { mime: string; data: Buffer; bytes: number
 
 export async function getMedia(
   id: string
-): Promise<{ mime: string; data: Buffer; bytes: number; url: string | null } | null> {
+): Promise<{ mime: string; data: Buffer; bytes: number; url: string | null; private?: boolean } | null> {
   const cached = cacheGet(id);
   // Only byte-backed rows live in the cache; blob rows are a URL and no bytes.
   if (cached) return { ...cached, url: null };
@@ -352,7 +360,7 @@ export async function getMedia(
   await ensureMediaTable();
 
   const { rows } = await query(
-    `SELECT mime, data, bytes, url FROM ${TABLE} WHERE id = $1`,
+    `SELECT mime, data, bytes, url, is_private FROM ${TABLE} WHERE id = $1`,
     [id]
   );
   const row = rows[0];
@@ -365,8 +373,10 @@ export async function getMedia(
     // Blob-backed rows carry no bytes; the route redirects instead.
     data: url ? Buffer.alloc(0) : Buffer.from(row.data, 'base64'),
     url,
+    private: row.is_private === true,
   };
-  if (!url) cachePut(id, value);
+  /* الملفات الخاصة لا تُخزَّن في الكاش العام — وإلا صارت متاحة بلا فحص */
+  if (!url && !value.private) cachePut(id, value);
   return value;
 }
 

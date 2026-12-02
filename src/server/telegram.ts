@@ -71,6 +71,41 @@ const REPEAT_WINDOW_MS = 10 * 60 * 1000;
 const fingerprint = (text: string) => `${text.length}:${text.slice(0, 80)}:${text.slice(-40)}`;
 
 /** Sends one message to every configured chat. Never throws. */
+/**
+ * إرسال صورة إلى تلجرام (multipart) — بلا كشف رابط.
+ * -------------------------------------------------------------------------
+ * صور إشعارات التحويل صارت «خاصة» (لا تُقرأ إلا لإدارة مسجّلة)، فرابطها في
+ * رسالة تلجرام لن يعمل. البديل: نرفع الصورة نفسها إلى محادثة البوت، وهي
+ * محادثة المالك الخاصة — يفتحها من الجوال مباشرة بلا تسجيل دخول.
+ */
+export async function sendTelegramPhoto(
+  buffer: Buffer,
+  mime: string,
+  caption?: string
+): Promise<TelegramVerdict> {
+  if (!token()) return { sent: 0, skipped: 'NOT_CONFIGURED' };
+  const ids = chatIds();
+  if (ids.length === 0) return { sent: 0, skipped: 'NO_CHAT_ID' };
+  let sent = 0;
+  let skipped = '';
+  const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+  for (const chatId of ids) {
+    try {
+      const form = new FormData();
+      form.append('chat_id', chatId);
+      if (caption) form.append('caption', caption.slice(0, 900));
+      form.append('photo', new Blob([new Uint8Array(buffer)], { type: mime }), `slip.${ext}`);
+      const res = await withTimeout(api('sendPhoto'), { method: 'POST', body: form }, 15000);
+      const payload: any = await res.json().catch(() => null);
+      if (payload?.ok) sent += 1;
+      else if (!skipped) skipped = `API_${payload?.error_code ?? res.status}`;
+    } catch (err) {
+      if (!skipped) skipped = (err as Error).name === 'AbortError' ? 'TIMEOUT' : 'NETWORK';
+    }
+  }
+  return { sent, skipped };
+}
+
 export async function sendTelegram(
   text: string,
   opts: { markdown?: boolean } = {}

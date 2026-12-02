@@ -14,6 +14,29 @@ var __export = (target, all) => {
 };
 
 // src/server/telegram.ts
+async function sendTelegramPhoto(buffer, mime, caption) {
+  if (!token()) return { sent: 0, skipped: "NOT_CONFIGURED" };
+  const ids = chatIds();
+  if (ids.length === 0) return { sent: 0, skipped: "NO_CHAT_ID" };
+  let sent = 0;
+  let skipped = "";
+  const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : "jpg";
+  for (const chatId of ids) {
+    try {
+      const form = new FormData();
+      form.append("chat_id", chatId);
+      if (caption) form.append("caption", caption.slice(0, 900));
+      form.append("photo", new Blob([new Uint8Array(buffer)], { type: mime }), `slip.${ext}`);
+      const res = await withTimeout(api("sendPhoto"), { method: "POST", body: form }, 15e3);
+      const payload = await res.json().catch(() => null);
+      if (payload?.ok) sent += 1;
+      else if (!skipped) skipped = `API_${payload?.error_code ?? res.status}`;
+    } catch (err) {
+      if (!skipped) skipped = err.name === "AbortError" ? "TIMEOUT" : "NETWORK";
+    }
+  }
+  return { sent, skipped };
+}
 async function sendTelegram(text2, opts = {}) {
   if (!token()) return { sent: 0, skipped: "NOT_CONFIGURED" };
   const print = fingerprint(text2);
@@ -6519,6 +6542,7 @@ function ensureMediaTable() {
         `CREATE INDEX IF NOT EXISTS idx_${TABLE}_created ON ${TABLE} (created_at)`
       );
       await client.query(`ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS url text`);
+      await client.query(`ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS is_private boolean DEFAULT false`);
       await client.query(`
         CREATE TABLE IF NOT EXISTS ${CHUNK_TABLE} (
           upload_id  text NOT NULL,
@@ -6588,9 +6612,9 @@ async function saveMedia(input) {
   }
   const row = mediaRowFor(base64, blobUrl);
   await query(
-    `INSERT INTO ${TABLE} (id, kind, mime, bytes, owner_phone, data, url)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [id, kind, mime, bytes, input.ownerPhone || null, row.data, row.url]
+    `INSERT INTO ${TABLE} (id, kind, mime, bytes, owner_phone, data, url, is_private)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [id, kind, mime, bytes, input.ownerPhone || null, row.data, row.url, input.private === true]
   );
   return { id, url: `/api/media/${id}`, mime, bytes, kind };
 }
@@ -6712,7 +6736,7 @@ async function getMedia(id) {
   if (cached) return { ...cached, url: null };
   await ensureMediaTable();
   const { rows } = await query(
-    `SELECT mime, data, bytes, url FROM ${TABLE} WHERE id = $1`,
+    `SELECT mime, data, bytes, url, is_private FROM ${TABLE} WHERE id = $1`,
     [id]
   );
   const row = rows[0];
@@ -6723,9 +6747,10 @@ async function getMedia(id) {
     bytes: Number(row.bytes) || 0,
     // Blob-backed rows carry no bytes; the route redirects instead.
     data: url ? Buffer.alloc(0) : Buffer.from(row.data, "base64"),
-    url
+    url,
+    private: row.is_private === true
   };
-  if (!url) cachePut(id, value);
+  if (!url && !value.private) cachePut(id, value);
   return value;
 }
 var streamCache = /* @__PURE__ */ new Map();
@@ -10991,7 +11016,7 @@ apiRouter.post("/subscriptions/upload-slip", merchantAuthMiddleware, async (req,
     if (typeof dataUrl !== "string" || !/^data:image\//.test(dataUrl)) {
       return res.status(400).json({ error: "\u0623\u0631\u0641\u0642 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 (JPG \u0623\u0648 PNG)." });
     }
-    const media = await saveMedia({ dataUrl, kind: "image" });
+    const media = await saveMedia({ dataUrl, kind: "image", private: true });
     const authReq = req;
     db.logAudit({
       tenantId: authReq.tenantId,
@@ -11131,13 +11156,34 @@ apiRouter.post("/subscriptions/submit-payment", merchantAuthMiddleware, (req, re
     `\u0627\u0644\u0645\u0628\u0644\u063A: ${Number(amountSdg).toLocaleString()} \u062C.\u0633`,
     `\u0627\u0644\u0637\u0631\u064A\u0642\u0629: ${paymentMethod || "bankak"}`,
     `\u0631\u0642\u0645 \u0627\u0644\u0639\u0645\u0644\u064A\u0629: ${String(paymentRef || "").trim() || "\u2014 (\u063A\u064A\u0631 \u0645\u0630\u0643\u0648\u0631\u060C \u0631\u0627\u062C\u0639 \u0627\u0644\u0635\u0648\u0631\u0629)"}`,
-    bankTransferSlipUrl ? `\u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631: ${bankTransferSlipUrl}` : "\u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631: \u063A\u064A\u0631 \u0645\u0631\u0641\u0642\u0629",
+    "\u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631: \u0645\u0631\u0641\u0642\u0629 \u0628\u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0623\u062F\u0646\u0627\u0647",
     Array.isArray(settings.subscriptionNotifyPhones) && settings.subscriptionNotifyPhones.length ? `\u0644\u0644\u0627\u062A\u0635\u0627\u0644 \u0639\u0646\u062F \u0627\u0644\u062A\u062D\u0642\u0642: ${settings.subscriptionNotifyPhones.join(" \xB7 ")}` : "",
     "",
     "\u0631\u0627\u062C\u0639 \u0627\u0644\u0637\u0644\u0628 \u0645\u0646: \u0644\u0648\u062D\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u27F9 \u0637\u0627\u0628\u0648\u0631 \u062A\u062F\u0642\u064A\u0642 \u0627\u0644\u0633\u062F\u0627\u062F."
   ].filter(Boolean);
   void sendTelegram(lines.join("\n")).catch(() => {
   });
+  if (bankTransferSlipUrl) {
+    const idMatch = String(bankTransferSlipUrl).match(/\/api\/media\/([A-Za-z0-9_-]+)/);
+    if (idMatch) {
+      void (async () => {
+        try {
+          const media = await getMedia(idMatch[1]);
+          if (media && media.data.length > 0) {
+            await sendTelegramPhoto(media.data, media.mime, `\u0625\u0634\u0639\u0627\u0631 \u062A\u062D\u0648\u064A\u0644 \u2014 ${storeLabel}`);
+          } else if (media?.url) {
+            const res2 = await fetch(media.url);
+            if (res2.ok) {
+              const buf = Buffer.from(await res2.arrayBuffer());
+              await sendTelegramPhoto(buf, media.mime || "image/jpeg", `\u0625\u0634\u0639\u0627\u0631 \u062A\u062D\u0648\u064A\u0644 \u2014 ${storeLabel}`);
+            }
+          }
+        } catch (err) {
+          console.warn("[telegram] slip photo failed:", err?.message);
+        }
+      })();
+    }
+  }
   res.json({ success: true, payment: paymentRecord });
 });
 apiRouter.get("/admin/tenants", adminAuthMiddleware, (req, res) => {
@@ -12426,6 +12472,23 @@ apiRouter.get("/media/:id", async (req, res) => {
     const media = await getMedia(req.params.id);
     if (!media) {
       return res.status(404).json({ error: "NOT_FOUND", message: "\u0627\u0644\u0645\u0644\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+    }
+    if (media.private) {
+      let adminOk = false;
+      try {
+        await new Promise((resolve, reject2) => {
+          adminAuthMiddleware(req, res, (err) => err ? reject2(err) : resolve());
+        });
+        adminOk = true;
+      } catch {
+        adminOk = false;
+      }
+      if (!adminOk) {
+        if (!res.headersSent) {
+          return res.status(403).json({ error: "FORBIDDEN", message: "\u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641 \u0645\u062A\u0627\u062D \u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0646\u0635\u0629 \u0641\u0642\u0637." });
+        }
+        return;
+      }
     }
     if (media.url) {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");

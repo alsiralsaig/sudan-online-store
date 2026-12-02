@@ -35,7 +35,7 @@ import {
   sourcesWanted,
 } from './rateAnswer.ts';
 import { checkRateMoves, checkRateMovesBetween, detectMoves, whatsappConfigured, whatsappRecipientCount, sendWhatsAppTest, whatsappProviderHost, THRESHOLD_PERCENT } from './rateAlerts.ts';
-import { discoverChats, sendTelegram, telegramStatus, telegramConfigured } from './telegram.ts';
+import { discoverChats, sendTelegram, sendTelegramPhoto, telegramStatus, telegramConfigured } from './telegram.ts';
 import { ntfyStatus, sendNtfy } from './ntfy.ts';
 import { newId, newCode } from './ids.ts';
 import type { SupplyOrder, SupplyOrderItem } from '../types/index.ts';
@@ -4479,7 +4479,7 @@ apiRouter.post('/subscriptions/upload-slip', merchantAuthMiddleware, async (req,
     if (typeof dataUrl !== 'string' || !/^data:image\//.test(dataUrl)) {
       return res.status(400).json({ error: 'أرفق صورة إشعار التحويل (JPG أو PNG).' });
     }
-    const media = await saveMedia({ dataUrl, kind: 'image' });
+    const media = await saveMedia({ dataUrl, kind: 'image', private: true });
     const authReq = req as AuthenticatedRequest;
     db.logAudit({
       tenantId: authReq.tenantId,
@@ -4655,7 +4655,7 @@ apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, re
     `المبلغ: ${Number(amountSdg).toLocaleString()} ج.س`,
     `الطريقة: ${paymentMethod || 'bankak'}`,
     `رقم العملية: ${String(paymentRef || '').trim() || '— (غير مذكور، راجع الصورة)'}`,
-    bankTransferSlipUrl ? `صورة الإشعار: ${bankTransferSlipUrl}` : 'صورة الإشعار: غير مرفقة',
+    'صورة الإشعار: مرفقة بالرسالة أدناه',
     Array.isArray(settings.subscriptionNotifyPhones) && settings.subscriptionNotifyPhones.length
       ? `للاتصال عند التحقق: ${settings.subscriptionNotifyPhones.join(' · ')}`
       : '',
@@ -4663,6 +4663,33 @@ apiRouter.post('/subscriptions/submit-payment', merchantAuthMiddleware, (req, re
     'راجع الطلب من: لوحة الإدارة ⟹ طابور تدقيق السداد.',
   ].filter(Boolean);
   void sendTelegram(lines.join('\n')).catch(() => {});
+
+  /*
+   * الصورة نفسها في المحادثة — لا رابط. الرابط صار محمياً بالإدارة، فرابط
+   * في تلجرام كان سيعطي 403. وهذه المحادثة خاصة بالمالك.
+   */
+  if (bankTransferSlipUrl) {
+    const idMatch = String(bankTransferSlipUrl).match(/\/api\/media\/([A-Za-z0-9_-]+)/);
+    if (idMatch) {
+      void (async () => {
+        try {
+          const media = await getMedia(idMatch[1]);
+          if (media && media.data.length > 0) {
+            await sendTelegramPhoto(media.data, media.mime, `إشعار تحويل — ${storeLabel}`);
+          } else if (media?.url) {
+            /* مُخزَّن في Blob: نجلبه ثم نرفعه إلى تلجرام */
+            const res = await fetch(media.url);
+            if (res.ok) {
+              const buf = Buffer.from(await res.arrayBuffer());
+              await sendTelegramPhoto(buf, media.mime || 'image/jpeg', `إشعار تحويل — ${storeLabel}`);
+            }
+          }
+        } catch (err) {
+          console.warn('[telegram] slip photo failed:', (err as Error)?.message);
+        }
+      })();
+    }
+  }
 
   res.json({ success: true, payment: paymentRecord });
 });
@@ -6335,6 +6362,35 @@ apiRouter.get('/media/:id', async (req, res) => {
     const media = await getMedia(req.params.id);
     if (!media) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'الملف غير موجود.' });
+    }
+
+    /*
+     * ملفات خاصة (إشعارات التحويل البنكية): لا تُقرأ إلا لإدارة مسجّلة.
+     * قبل ذلك كان الرابط يعمل لأي شخص يحمله، والإشعار يحتوي اسم صاحب
+     * الحساب ورقمه والمبلغ. الصورة لا تُحذف — المحمي هو الوصول فقط.
+     */
+    if (media.private) {
+      /* نفس فحص adminAuthMiddleware لكن بلا رفض صلب: نريد رداً مفهوماً 403
+         بدل «سجّل الدخول» — والفرق أن هذا مسار صورة قد يُفتح في تبويب جديد. */
+      let adminOk = false;
+      try {
+        await new Promise<void>((resolve, reject) => {
+          adminAuthMiddleware(req as any, res as any, (err?: unknown) => (err ? reject(err) : resolve()));
+        });
+        adminOk = true;
+      } catch {
+        adminOk = false;
+      }
+      if (!adminOk) {
+        /*
+         * adminAuthMiddleware كتب رد 401 بنفسه عند الفشل. نستبدله برسالة
+         * أوضح: «متاح للإدارة فقط» — وإلا ظهر للتاجر «سجّل الدخول» بلا سياق.
+         */
+        if (!res.headersSent) {
+          return res.status(403).json({ error: 'FORBIDDEN', message: 'هذا الملف متاح لإدارة المنصة فقط.' });
+        }
+        return;
+      }
     }
 
     /**
