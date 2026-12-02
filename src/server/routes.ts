@@ -905,13 +905,23 @@ apiRouter.put('/tenants/current', merchantAuthMiddleware, (req, res) => {
         message: 'رقم الهاتف غير صحيح. اكتبه بصيغة 09XXXXXXXX أو +2499XXXXXXXX (٩ أرقام بعد المقدمة).',
       });
     }
-    const duplicate = db
+    /*
+     * لا نمنع تكرار الرقم: الدخول بالكود وحده (قرار المالك)، فالرقم وسيلة
+     * تواصل لا هوية. منع التكرار كان يوقف تجاراً حقيقيين — أخوان بنفس رقم
+     * الأسرة، أو مالك بفرعين، أو من يستخدم رقم ابنه. يكفي التنبيه للإدارة.
+     */
+    const samePhoneOthers = db
       .getSchema()
-      .tenants.find((t) => t.id !== tenant.id && normalizeSudanPhone(String(t.phone || '')) === cleanPhone);
-    if (duplicate) {
-      return res.status(409).json({
-        error: 'PHONE_IN_USE',
-        message: 'هذا الرقم مسجّل لمتجر آخر على المنصة. استخدم رقماً مختلفاً أو تواصل مع الدعم.',
+      .tenants.filter((t) => t.id !== tenant.id && normalizeSudanPhone(String(t.phone || '')) === cleanPhone);
+    if (samePhoneOthers.length) {
+      db.logAudit({
+        tenantId: tenant.id,
+        actorId: authReq.actorId,
+        actorName: authReq.actorName,
+        action: 'PHONE_SHARED_NOTE',
+        entity: 'Tenant',
+        entityId: tenant.id,
+        details: `الرقم ${cleanPhone} مسجّل أيضاً لـ: ${samePhoneOthers.map((t) => t.tradeName || t.name).join(' · ')} — مسموح لأن الدخول بالكود`,
       });
     }
     if (cleanPhone !== normalizeSudanPhone(String(tenant.phone || ''))) {

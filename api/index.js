@@ -8238,11 +8238,16 @@ apiRouter.put("/tenants/current", merchantAuthMiddleware, (req, res) => {
         message: "\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D. \u0627\u0643\u062A\u0628\u0647 \u0628\u0635\u064A\u063A\u0629 09XXXXXXXX \u0623\u0648 +2499XXXXXXXX (\u0669 \u0623\u0631\u0642\u0627\u0645 \u0628\u0639\u062F \u0627\u0644\u0645\u0642\u062F\u0645\u0629)."
       });
     }
-    const duplicate = db.getSchema().tenants.find((t) => t.id !== tenant.id && normalizeSudanPhone(String(t.phone || "")) === cleanPhone);
-    if (duplicate) {
-      return res.status(409).json({
-        error: "PHONE_IN_USE",
-        message: "\u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645 \u0645\u0633\u062C\u0651\u0644 \u0644\u0645\u062A\u062C\u0631 \u0622\u062E\u0631 \u0639\u0644\u0649 \u0627\u0644\u0645\u0646\u0635\u0629. \u0627\u0633\u062A\u062E\u062F\u0645 \u0631\u0642\u0645\u0627\u064B \u0645\u062E\u062A\u0644\u0641\u0627\u064B \u0623\u0648 \u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u062F\u0639\u0645."
+    const samePhoneOthers = db.getSchema().tenants.filter((t) => t.id !== tenant.id && normalizeSudanPhone(String(t.phone || "")) === cleanPhone);
+    if (samePhoneOthers.length) {
+      db.logAudit({
+        tenantId: tenant.id,
+        actorId: authReq.actorId,
+        actorName: authReq.actorName,
+        action: "PHONE_SHARED_NOTE",
+        entity: "Tenant",
+        entityId: tenant.id,
+        details: `\u0627\u0644\u0631\u0642\u0645 ${cleanPhone} \u0645\u0633\u062C\u0651\u0644 \u0623\u064A\u0636\u0627\u064B \u0644\u0640: ${samePhoneOthers.map((t) => t.tradeName || t.name).join(" \xB7 ")} \u2014 \u0645\u0633\u0645\u0648\u062D \u0644\u0623\u0646 \u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u0627\u0644\u0643\u0648\u062F`
       });
     }
     if (cleanPhone !== normalizeSudanPhone(String(tenant.phone || ""))) {
