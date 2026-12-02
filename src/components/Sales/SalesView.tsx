@@ -30,6 +30,8 @@ import { api } from '../../lib/api.ts';
 import { generateZatcaTlvBase64Safe, generateQrSvg } from '../../lib/zatcaQr.ts';
 import { allocateRefund, previouslyReturnedMap, legacyRefundableLines } from '../../lib/invoiceMath.ts';
 import { getThermalReceiptSettings } from '../../lib/printerSettings.ts';
+import { UnifiedInvoiceModal } from '../Common/UnifiedInvoiceModal.tsx';
+import { invoiceText, type InvoiceDoc } from '../../lib/unifiedInvoice.ts';
 
 interface SalesViewProps {
   sales: Sale[];
@@ -76,6 +78,67 @@ export const SalesView: React.FC<SalesViewProps> = ({
 
   // Thermal settings
   const receiptSettings = getThermalReceiptSettings();
+
+  /**
+   * تحويل فاتورة البيع إلى المستند الموحّد — نفس تصميم فاتورة طلب التوريد.
+   * كل الأرقام من البيع نفسه (لا إعادة حساب).
+   */
+  const saleDoc = (sale: Sale): InvoiceDoc => {
+    const mc = (sale as any).multiCurrency;
+    return {
+      kind: 'sale',
+      title: 'فاتورة بيع',
+      number: sale.invoiceNumber,
+      refs: [
+        { label: 'الفرع', value: sale.branchName || currentBranch?.name || '—' },
+        { label: 'الكاشير', value: sale.cashierName || '—' },
+      ],
+      issuedAt: new Date(sale.createdAt).toLocaleString('ar-SD'),
+      status:
+        sale.status === 'refunded'
+          ? 'مسترجعة بالكامل'
+          : (sale as any).refundedAmountSdg
+            ? `مرتجع جزئي: ${Number((sale as any).refundedAmountSdg).toLocaleString('en-US')} ج.س`
+            : 'مدفوعة',
+      seller: receiptSettings.storeName || 'منصة سند',
+      sellerTaxNumber: receiptSettings.taxNumber,
+      buyer: sale.customerName || 'عميل نقدي',
+      payment:
+        sale.paymentMethod === 'cash' ? 'كاش'
+          : sale.paymentMethod === 'bankak' ? 'بنكك'
+          : sale.paymentMethod === 'fawry' ? 'فوري'
+          : sale.paymentMethod === 'syberpay' ? 'سيبر باي'
+          : sale.paymentMethod === 'split' ? 'دفع مقسّم'
+          : 'آجل',
+      currency: mc?.currencyCode || 'SDG',
+      exchangeRate: Number(mc?.exchangeRate) || 1,
+      lines: sale.items.map((it: any) => ({
+        name: it.productName,
+        quantity: Number(it.quantity) || 0,
+        unit: (it as any).unit,
+        unitPrice: Number(it.unitPriceSdg) || 0,
+        total: Number(it.totalSdg) || Number(it.unitPriceSdg) * Number(it.quantity) || 0,
+      })),
+      subtotal: Number(sale.subtotalSdg) || 0,
+      discount: Number(sale.discountTotalSdg) || 0,
+      tax: Number((sale as any).taxTotalSdg) || 0,
+      total: Number(sale.grandTotalSdg) || 0,
+      totalForeign: mc?.totalForeign,
+      note: (sale as any).notes,
+      stampText: (receiptSettings as any).receiptFooter,
+      qrSvg:
+        generateQrSvg(
+          generateZatcaTlvBase64Safe({
+            sellerName: receiptSettings.storeName,
+            taxNumber: receiptSettings.taxNumber,
+            timestamp: sale.createdAt,
+            totalWithVat: String(sale.grandTotalSdg),
+            vatTotal: String(Number((sale as any).taxTotalSdg) || 0),
+          }) || '',
+          110,
+        ) || undefined,
+    };
+  };
 
   // Load returns list
   const loadReturns = async () => {
@@ -935,290 +998,65 @@ export const SalesView: React.FC<SalesViewProps> = ({
       {/* =========================================================================
           PRINTABLE CREDIT NOTE MODAL
           ========================================================================= */}
+      {/* إشعار دائن (مرتجع) — نفس تصميم الفواتير الموحّد */}
       {viewingCreditNote && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl flex flex-col border border-slate-300 animate-in fade-in zoom-in-95 duration-150">
-            <div className="p-3 bg-slate-900 text-white flex items-center justify-between">
-              <span className="text-xs font-bold flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-rose-400" />
-                <span>إشعار دائن ضريبي</span>
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handlePrint}
-                  className="px-2.5 py-1 text-xs bg-rose-600 hover:bg-rose-700 text-white rounded-lg flex items-center gap-1 font-semibold"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>طباعة الإشعار</span>
-                </button>
-                <button
-                  onClick={() => setViewingCreditNote(null)}
-                  className="text-slate-400 hover:text-white"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Credit Note Receipt Voucher */}
-            <div id="printable-credit-note" className="p-4 bg-white text-slate-900 text-xs space-y-2 select-text">
-              <div className="text-center border-b border-dashed border-slate-400 pb-2">
-                <h2 className="text-sm font-bold tracking-tight">{receiptSettings.storeName}</h2>
-                <p className="text-[11px] text-slate-600">{receiptSettings.storeSubtitle}</p>
-                <div className="inline-block mt-1 px-2.5 py-0.5 bg-rose-100 text-rose-800 text-[11px] font-bold rounded">
-                  إشعار دائن ضريبي / مرتجع مبيعات
-                </div>
-                <p className="text-[10px] text-slate-500 mt-0.5">
-                  الرقم الضريبي: {receiptSettings.taxNumber}
-                </p>
-              </div>
-
-              <div className="text-[10px] text-slate-600 space-y-0.5 border-b border-dashed border-slate-300 pb-2">
-                <div className="flex justify-between">
-                  <span>رقم الإشعار الدائن:</span>
-                  <span className="font-mono font-bold text-rose-700">
-                    {viewingCreditNote.creditNoteNumber || `CN-${viewingCreditNote.id.slice(-6)}`}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>مرجع الفاتورة الأصلية:</span>
-                  <span className="font-mono font-bold text-slate-900">{viewingCreditNote.invoiceNumber}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>التاريخ والوقت:</span>
-                  <span className="font-mono">{new Date(viewingCreditNote.createdAt).toLocaleString('ar-SD')}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>الكاشير المسؤول:</span>
-                  <span>{viewingCreditNote.cashierName}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>سبب الإرجاع:</span>
-                  <span className="font-semibold text-slate-800">{viewingCreditNote.reason}</span>
-                </div>
-              </div>
-
-              {/* Items Table */}
-              <div className="border-b border-dashed border-slate-300 pb-2">
-                <table className="w-full text-right text-[11px]">
-                  <thead>
-                    <tr className="border-b border-slate-300 text-[10px] text-slate-500">
-                      <th className="py-1">الصنف المسترجع</th>
-                      <th className="py-1 text-center">الكمية</th>
-                      <th className="py-1 text-left">المبلغ المسترد</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {viewingCreditNote.items.map((it, idx) => (
-                      <tr key={idx}>
-                        <td className="py-1 font-semibold">{it.productName}</td>
-                        <td className="py-1 text-center font-mono">{it.quantity}</td>
-                        <td className="py-1 text-left font-mono font-bold text-rose-700">
-                          {it.refundAmountSdg.toLocaleString()}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Total Refund Amount */}
-              <div className="space-y-1 text-[11px] font-mono border-b border-dashed border-slate-300 pb-2">
-                <div className="flex justify-between text-xs font-bold text-rose-700">
-                  <span>إجمالي المبلغ المسترد:</span>
-                  <span>{viewingCreditNote.totalRefundSdg.toLocaleString()} ج.س</span>
-                </div>
-              </div>
-
-              {/* Stock restored confirmation badge */}
-              <div className="p-2 bg-slate-50 rounded text-center text-[10px] text-slate-600 border border-slate-200">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 inline ml-1" />
-                <span>تمت مزامنة وإعادة الكميات المسترجعة لمخزون الفرع آلياً</span>
-              </div>
-
-              {/* QR Code */}
-              <div className="text-center pt-1 flex flex-col items-center">
-                {(() => {
-                  const tlv = generateZatcaTlvBase64Safe({
-                    sellerName: receiptSettings.storeName,
-                    taxNumber: receiptSettings.taxNumber,
-                    timestamp: viewingCreditNote.createdAt,
-                    totalWithVat: viewingCreditNote.totalRefundSdg.toString(),
-                    vatTotal: (viewingCreditNote.taxRefundSdg || 0).toString(),
-                  });
-                  return tlv ? (
-                    <div className="w-24 h-24 bg-white p-1 border border-slate-200 rounded" dangerouslySetInnerHTML={{ __html: generateQrSvg(tlv, 88) }} />
-                  ) : (
-                    <div className="w-24 h-24 flex items-center justify-center text-[9px] text-amber-600 text-center border border-amber-300 rounded p-1">تعذّر توليد QR</div>
-                  );
-                })()}
-                <span className="text-[9px] text-slate-400 mt-1 font-mono">
-                  رمز الإشعار الدائن الإلكتروني
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3 bg-slate-50 border-t border-slate-200">
-              <button
-                onClick={() => setViewingCreditNote(null)}
-                className="w-full py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800"
-              >
-                إغلاق
-              </button>
-            </div>
-          </div>
-        </div>
+        <UnifiedInvoiceModal
+          doc={{
+            kind: 'credit_note',
+            title: 'إشعار دائن (مرتجع)',
+            number: viewingCreditNote.creditNoteNumber || viewingCreditNote.id,
+            refs: [
+              { label: 'الفاتورة الأصلية', value: viewingCreditNote.invoiceNumber || '—' },
+              {
+                label: 'الفرع',
+                value:
+                  branches.find((b) => b.id === viewingCreditNote.branchId)?.name ||
+                  currentBranch?.name ||
+                  '—',
+              },
+            ],
+            issuedAt: new Date(viewingCreditNote.createdAt).toLocaleString('ar-SD'),
+            status: 'معتمد',
+            seller: receiptSettings.storeName || 'منصة سند',
+            sellerTaxNumber: receiptSettings.taxNumber,
+            buyer: sales.find((x) => x.id === viewingCreditNote.saleId)?.customerName || 'عميل نقدي',
+            payment: 'استرجاع',
+            currency: 'SDG',
+            exchangeRate: 1,
+            lines: (viewingCreditNote.items || []).map((it: any) => ({
+              name: it.productName,
+              quantity: Number(it.quantity) || 0,
+              unitPrice: Number(it.unitPriceSdg) || 0,
+              total: Number(it.refundAmountSdg) || 0,
+            })),
+            subtotal: Number(viewingCreditNote.totalRefundSdg) || 0,
+            total: Number(viewingCreditNote.totalRefundSdg) || 0,
+            note: viewingCreditNote.reason,
+            stampText: (receiptSettings as any).receiptFooter,
+          }}
+          onClose={() => setViewingCreditNote(null)}
+          onSendToStoreOwner={async () => {
+            await api.notifyInvoiceCopy({
+              title: `نسخة إشعار دائن — ${viewingCreditNote.creditNoteNumber || viewingCreditNote.id}`,
+              body: `مرتجع بقيمة ${Number(viewingCreditNote.totalRefundSdg).toLocaleString('en-US')} ج.س على الفاتورة ${viewingCreditNote.invoiceNumber || '—'}`,
+            });
+          }}
+        />
       )}
 
-      {/* =========================================================================
-          VIEW & REPRINT INVOICE MODAL
-          ========================================================================= */}
+      {/* فاتورة بيع — تصميم موحّد: معاينة + طباعة · PDF · إرسال للمشتري · نسخة لصاحب المتجر */}
       {viewingSale && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl flex flex-col border border-slate-300 animate-in fade-in zoom-in-95 duration-150">
-            <div className="p-3 bg-slate-900 text-white flex items-center justify-between">
-              <span className="text-xs font-bold">معاينة الفاتورة</span>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handlePrint}
-                  className="px-2.5 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1 font-semibold"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>طباعة الفاتورة</span>
-                </button>
-                <button onClick={() => setViewingSale(null)} className="text-slate-400 hover:text-white">
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Receipt container */}
-            <div id="printable-receipt" className="p-4 bg-white text-slate-900 text-xs space-y-2 select-text">
-              <div className="text-center border-b border-dashed border-slate-400 pb-2">
-                <h2 className="text-sm font-bold tracking-tight">{receiptSettings.storeName}</h2>
-                <p className="text-[11px] text-slate-600">{viewingSale.branchName}</p>
-                <p className="text-[10px] text-slate-500">الرقم الضريبي: {receiptSettings.taxNumber}</p>
-              </div>
-
-              <div className="text-[10px] text-slate-600 space-y-0.5 border-b border-dashed border-slate-300 pb-2">
-                <div className="flex justify-between">
-                  <span>رقم الفاتورة:</span>
-                  <span className="font-mono font-bold text-slate-900">{viewingSale.invoiceNumber}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>التاريخ:</span>
-                  <span className="font-mono">{new Date(viewingSale.createdAt).toLocaleString('ar-SD')}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>الكاشير:</span>
-                  <span>{viewingSale.cashierName}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>العميل:</span>
-                  <span>{viewingSale.customerName}</span>
-                </div>
-              </div>
-
-              <div className="border-b border-dashed border-slate-300 pb-2">
-                <table className="w-full text-right text-[11px]">
-                  <thead>
-                    <tr className="border-b border-slate-300 text-[10px] text-slate-500">
-                      <th className="py-1">الصنف</th>
-                      <th className="py-1 text-center">الكمية</th>
-                      <th className="py-1 text-left">المجموع</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {viewingSale.items.map((it, idx) => (
-                      <tr key={idx}>
-                        <td className="py-1 font-semibold">
-                          <div>{it.productName}</div>
-                          {it.notes && (
-                            <div className="text-[9px] text-amber-700">ملاحظة: {it.notes}</div>
-                          )}
-                        </td>
-                        <td className="py-1 text-center font-mono">
-                          {it.quantity} {it.unit}
-                        </td>
-                        <td className="py-1 text-left font-mono">{it.totalSdg.toLocaleString()}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="space-y-1 text-[11px] font-mono border-b border-dashed border-slate-300 pb-2">
-                <div className="flex justify-between">
-                  <span>المجموع الفرعي:</span>
-                  <span>{viewingSale.subtotalSdg.toLocaleString()} ج.س</span>
-                </div>
-                {viewingSale.discountTotalSdg > 0 && (
-                  <div className="flex justify-between text-rose-600">
-                    <span>الخصم:</span>
-                    <span>-{viewingSale.discountTotalSdg.toLocaleString()} ج.س</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-xs font-bold text-slate-900">
-                  <span>الإجمالي النهائي:</span>
-                  <span>{viewingSale.grandTotalSdg.toLocaleString()} ج.س</span>
-                </div>
-
-                {viewingSale.multiCurrency && (
-                  <div className="pt-1 mt-1 border-t border-slate-200 text-slate-700 text-[10px]">
-                    <div className="flex justify-between font-semibold">
-                      <span>العملة الأجنبية:</span>
-                      <span>
-                        {viewingSale.multiCurrency.currencyCode} (سعر الصرف:{' '}
-                        {viewingSale.multiCurrency.exchangeRate.toLocaleString()} ج.س)
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>الإجمالي بالعملة:</span>
-                      <span className="font-bold">
-                        {viewingSale.multiCurrency.totalForeign.toFixed(2)}{' '}
-                        {viewingSale.multiCurrency.currencySymbol}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {viewingSale.refundedAmountSdg ? (
-                <div className="p-2 bg-rose-50 text-rose-800 rounded text-center text-[10px] font-bold border border-rose-200">
-                  تم إرجاع أصناف من هذه الفاتورة بقيمة {viewingSale.refundedAmountSdg.toLocaleString()} ج.س
-                </div>
-              ) : null}
-
-              {/* QR Code */}
-              <div className="text-center pt-2 flex flex-col items-center">
-                {(() => {
-                  const tlv = generateZatcaTlvBase64Safe({
-                    sellerName: receiptSettings.storeName,
-                    taxNumber: receiptSettings.taxNumber,
-                    timestamp: viewingSale.createdAt,
-                    totalWithVat: viewingSale.grandTotalSdg.toString(),
-                    vatTotal: (viewingSale.taxTotalSdg || 0).toString(),
-                  });
-                  return tlv ? (
-                    <div className="w-24 h-24 bg-white p-1 border border-slate-200 rounded" dangerouslySetInnerHTML={{ __html: generateQrSvg(tlv, 96) }} />
-                  ) : (
-                    <div className="w-24 h-24 flex items-center justify-center text-[9px] text-amber-600 text-center border border-amber-300 rounded p-1">تعذّر توليد QR</div>
-                  );
-                })()}
-                <span className="text-[9px] text-slate-400 mt-1 font-mono">رمز الفاتورة الإلكترونية</span>
-              </div>
-            </div>
-
-            <div className="p-3 bg-slate-50 border-t border-slate-200">
-              <button
-                onClick={() => setViewingSale(null)}
-                className="w-full py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800"
-              >
-                إغلاق
-              </button>
-            </div>
-          </div>
-        </div>
+        <UnifiedInvoiceModal
+          doc={saleDoc(viewingSale)}
+          onClose={() => setViewingSale(null)}
+          onSendToStoreOwner={async () => {
+            await api.notifyInvoiceCopy({
+              title: `نسخة فاتورة بيع — ${viewingSale.invoiceNumber}`,
+              body: `فاتورة ${viewingSale.invoiceNumber} بقيمة ${Number(viewingSale.grandTotalSdg).toLocaleString('en-US')} ج.س · ${viewingSale.items.length} بند`,
+              text: invoiceText(saleDoc(viewingSale)),
+            });
+          }}
+        />
       )}
     </div>
   );

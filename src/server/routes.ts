@@ -1639,6 +1639,34 @@ apiRouter.patch('/supply-orders/:id', merchantAuthMiddleware, async (req, res) =
   res.json({ success: true, order, invoice: order.invoiceNumber ? { invoiceNumber: order.invoiceNumber, purchaseId: order.purchaseId } : null });
 });
 
+/**
+ * «نسخة لصاحب المتجر» لأي فاتورة (بيع · مشتريات · إشعار دائن).
+ * ------------------------------------------------------------------
+ * تُستدعى من نافذة الفاتورة بعد الطباعة/PDF، فيصل المالك إشعار فوري (+Push)
+ * بنص الفاتورة كاملاً بدل الاعتماد على لقطة شاشة من الكاشير.
+ */
+apiRouter.post('/invoices/copy', merchantAuthMiddleware, (req, res) => {
+  const me = db.getTenant((req as AuthenticatedRequest).tenantId);
+  if (!me) return res.status(404).json({ error: 'TENANT_NOT_FOUND', message: 'المتجر غير موجود.' });
+  const title = String(req.body?.title || 'نسخة فاتورة').slice(0, 120);
+  const bodyTxt = String(req.body?.body || '').slice(0, 500);
+  const text = String(req.body?.text || '').slice(0, 1500);
+
+  notifyUser({
+    app: 'merchant',
+    kind: 'invoice_copy',
+    title,
+    body: text ? `${bodyTxt}\n\n${text}` : bodyTxt,
+    linkTab: 'sales',
+    tenantId: me.id,
+    dedupeKey: `invoicecopy_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    telegram: false,
+    ntfy: true,
+  }).catch(() => {});
+
+  res.json({ success: true, notified: true, to: me.tradeName || me.name });
+});
+
 /** إصدار/فتح فاتورة الطلب: عملية idempotent تعيد نفس الرقم ولا تنشئ مخزوناً. */
 apiRouter.post('/supply-orders/:id/invoice', merchantAuthMiddleware, async (req, res) => {
   const me = (req as AuthenticatedRequest).tenantId;

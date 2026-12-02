@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { Purchase, Expense, RecurringExpense, Branch, CurrencyConfig } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
+import { UnifiedInvoiceModal } from '../Common/UnifiedInvoiceModal.tsx';
 
 interface PurchasesExpensesViewProps {
   branches: Branch[];
@@ -36,6 +37,8 @@ export const PurchasesExpensesView: React.FC<PurchasesExpensesViewProps> = ({
   onRefresh,
 }) => {
   const [activeTab, setActiveTab] = useState<'expenses' | 'purchases' | 'recurring'>('expenses');
+  /** فاتورة مشتريات مفتوحة في النافذة الموحّدة */
+  const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [recurringExpenses, setRecurringExpenses] = useState<RecurringExpense[]>([]);
@@ -392,6 +395,7 @@ export const PurchasesExpensesView: React.FC<PurchasesExpensesViewProps> = ({
                   <th className="py-3 px-4">سعر الصرف المعتمد</th>
                   <th className="py-3 px-4">التكلفة الإجمالية (ج.س)</th>
                   <th className="py-3 px-4">حالة السداد</th>
+                  <th className="py-3 px-4">الفاتورة</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -411,7 +415,17 @@ export const PurchasesExpensesView: React.FC<PurchasesExpensesViewProps> = ({
                       {purch.totalCostSdg.toLocaleString()} ج.س
                     </td>
                     <td className="py-3 px-4">
-                      <span className="text-emerald-700 font-semibold">مدفوع ومستلم</span>
+                      <span className="text-emerald-700 font-semibold">
+                        {purch.paymentStatus === 'paid' ? 'مدفوع ومستلم' : purch.paymentStatus === 'partial' ? 'سداد جزئي' : 'آجل'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      <button
+                        onClick={() => setViewingPurchase(purch)}
+                        className="px-2.5 py-1 text-[11px] bg-sky-700 text-white rounded-lg font-bold inline-flex items-center gap-1"
+                      >
+                        <Receipt className="w-3.5 h-3.5" /> الفاتورة
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -842,6 +856,47 @@ export const PurchasesExpensesView: React.FC<PurchasesExpensesViewProps> = ({
           </form>
         </div>
       )}
+      {/* فاتورة مشتريات — نفس تصميم بقية الفواتير */}
+      {viewingPurchase && (
+        <UnifiedInvoiceModal
+          doc={{
+            kind: 'purchase',
+            title: 'فاتورة مشتريات',
+            number: viewingPurchase.invoiceNumber,
+            refs: [{ label: 'الفرع', value: viewingPurchase.branchName || '—' }],
+            issuedAt: new Date(viewingPurchase.createdAt).toLocaleString('ar-SD'),
+            status:
+              viewingPurchase.paymentStatus === 'paid' ? 'مدفوعة'
+                : viewingPurchase.paymentStatus === 'partial' ? 'مدفوعة جزئياً'
+                : 'آجل',
+            seller: viewingPurchase.supplierName || 'مورد',
+            buyer: currentBranch?.name || 'متجري',
+            payment:
+              viewingPurchase.paymentStatus === 'paid' ? 'مدفوع'
+                : viewingPurchase.paymentStatus === 'partial' ? 'سداد جزئي'
+                : 'آجل',
+            currency: viewingPurchase.currency || 'SDG',
+            exchangeRate: Number(viewingPurchase.exchangeRate) || 1,
+            lines: (viewingPurchase.items || []).map((it) => ({
+              name: it.productName,
+              quantity: Number(it.quantity) || 0,
+              unitPrice: Number(it.costInCurrency) || 0,
+              total: Number(it.costSdg) || Number(it.costInCurrency) * (Number(it.quantity) || 0),
+            })),
+            subtotal: Number(viewingPurchase.totalCostSdg) || 0,
+            total: Number(viewingPurchase.totalCostSdg) || 0,
+            note: viewingPurchase.notes,
+          }}
+          onClose={() => setViewingPurchase(null)}
+          onSendToStoreOwner={async () => {
+            await api.notifyInvoiceCopy({
+              title: `نسخة فاتورة مشتريات — ${viewingPurchase.invoiceNumber}`,
+              body: `${viewingPurchase.supplierName} · ${Number(viewingPurchase.totalCostSdg).toLocaleString('en-US')} ج.س`,
+            });
+          }}
+        />
+      )}
+
     </div>
   );
 };

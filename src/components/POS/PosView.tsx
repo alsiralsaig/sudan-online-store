@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createSingleFlight } from '../../lib/singleFlight.ts';
 import { runSaleFollowUps } from '../../lib/saleFollowUp.ts';
 import {
+  Pencil,
   Search,
   Barcode,
   Plus,
@@ -84,6 +85,13 @@ interface PosViewProps {
   isOffline: boolean;
   onSaleCompleted: (sale: Sale, isOffline?: boolean) => void;
   tenant?: Tenant | null;
+  /**
+   * تعديل/حذف صنف من شبكة الكاشير مباشرةً.
+   * كان حذف الصنف يحتاج المرور بشاشة «المخزون» والبحث عنه — والمستخدم لم
+   * يجد طريقة لحذف منتج من المتجر أصلاً. الآن زر على كل بطاقة صنف.
+   */
+  onEditProduct?: (product: Product) => void;
+  onDeleteProduct?: (product: Product) => void;
 }
 
 interface CartItem {
@@ -116,6 +124,8 @@ export const PosView: React.FC<PosViewProps> = ({
   isOffline,
   onSaleCompleted,
   tenant = null,
+  onEditProduct,
+  onDeleteProduct,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('الكل');
@@ -1207,6 +1217,34 @@ export const PosView: React.FC<PosViewProps> = ({
                 <span className="absolute bottom-1 left-1 bg-black/60 backdrop-blur-xs text-white text-[10px] px-1.5 py-0.5 rounded">
                   {prod.unit}
                 </span>
+                {/*
+                  * تعديل/حذف الصنف — stopPropagation ضروري وإلا أُضيف الصنف
+                  * إلى السلة عند الضغط على الزر.
+                  */}
+                {(onEditProduct || onDeleteProduct) && (
+                  <div className="absolute top-1 left-1 flex items-center gap-1">
+                    {onEditProduct && (
+                      <button
+                        type="button"
+                        title="تعديل الصنف"
+                        onClick={(e) => { e.stopPropagation(); onEditProduct(prod); }}
+                        className="rounded-md bg-white/90 text-slate-700 p-1 shadow-sm hover:bg-white"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    )}
+                    {onDeleteProduct && (
+                      <button
+                        type="button"
+                        title="حذف الصنف من المتجر"
+                        onClick={(e) => { e.stopPropagation(); onDeleteProduct(prod); }}
+                        className="rounded-md bg-rose-600/90 text-white p-1 shadow-sm hover:bg-rose-700"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div>

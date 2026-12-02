@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Header } from './components/Header.tsx';
 import { PosView } from './components/POS/PosView.tsx';
+import { ProductDetailsModal } from './components/Inventory/ProductDetailsModal.tsx';
 import { ShiftsView } from './components/Shifts/ShiftsView.tsx';
 import { LinksView } from './components/Links/LinksView.tsx';
 import { InventoryView } from './components/Inventory/InventoryView.tsx';
@@ -132,6 +133,13 @@ export default function App() {
 
   // Application Data States
   const [tenant, setTenant] = useState<Tenant | null>(null);
+  /*
+   * صنف مفتوح من شبكة الكاشير للتعديل أو الحذف المباشر.
+   * الحذف يستخدم نفس نافذة تفاصيل الصنف (فيها زر الحذف وتأكيده) مع فتح
+   * تأكيد الحذف فوراً، فلا يوجد مسار حذف ثانٍ يختلف عن الأول.
+   */
+  const [quickProduct, setQuickProduct] = useState<any | null>(null);
+  const [quickDelete, setQuickDelete] = useState(false);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [currentBranch, setCurrentBranch] = useState<Branch | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -915,6 +923,24 @@ export default function App() {
             isOffline={isOffline}
             onSaleCompleted={handleSaleCompleted}
             tenant={tenant}
+            onEditProduct={(p) => { setQuickDelete(false); setQuickProduct(p); }}
+            onDeleteProduct={(p) => { setQuickDelete(true); setQuickProduct(p); }}
+          />
+        )}
+
+        {/* نافذة الصنف السريعة من الكاشير: تعديل أو حذف */}
+        {quickProduct && (
+          <ProductDetailsModal
+            key={quickProduct.id}
+            product={quickProduct}
+            branch={currentBranch || null}
+            stock={0}
+            stockReady
+            canEdit
+            canViewCogs
+            initialConfirmDelete={quickDelete}
+            onClose={() => { setQuickProduct(null); setQuickDelete(false); }}
+            onChanged={() => { setQuickProduct(null); setQuickDelete(false); void loadPrimaryData(); }}
           />
         )}
 

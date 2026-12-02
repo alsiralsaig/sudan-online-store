@@ -14,9 +14,11 @@ interface Props {
   canViewCogs: boolean;
   onClose: () => void;
   onChanged: () => void;
+  /** فتح تأكيد الحذف مباشرةً (زر الحذف على بطاقة الصنف في الكاشير) */
+  initialConfirmDelete?: boolean;
 }
 
-export const ProductDetailsModal: React.FC<Props> = ({ product, branch, stock, stockReady, canEdit, canViewCogs, onClose, onChanged }) => {
+export const ProductDetailsModal: React.FC<Props> = ({ product, branch, stock, stockReady, canEdit, canViewCogs, onClose, onChanged, initialConfirmDelete = false }) => {
   const [name, setName] = useState(product.name || '');
   const [sku, setSku] = useState(product.sku || '');
   const [barcode, setBarcode] = useState(product.barcode || '');
@@ -44,7 +46,7 @@ export const ProductDetailsModal: React.FC<Props> = ({ product, branch, stock, s
   const [scannerOpen, setScannerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(initialConfirmDelete);
   const [error, setError] = useState('');
 
   const upload = async (file: File | undefined, kind: 'image' | 'video') => {

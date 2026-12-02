@@ -455,6 +455,17 @@ class ApiClient {
     });
   }
 
+  /**
+   * «نسخة لصاحب المتجر» لأي نوع فاتورة (بيع · مشتريات · إشعار دائن).
+   * إشعار داخل التطبيق + Push لمالك المتجر بنص الفاتورة كاملاً.
+   */
+  public async notifyInvoiceCopy(payload: { title: string; body: string; text?: string }) {
+    return this.request('/invoices/copy', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   /** للطبقة الأعلى: من ربط بأصنافي وبأي هامش وسعر. */
   public async getIncomingLinks(): Promise<{ buyers: any[]; totals: { buyers: number; links: number; itemsLinked: number } }> {
     return this.request('/links/incoming');

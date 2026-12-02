@@ -8537,6 +8537,28 @@ apiRouter.patch("/supply-orders/:id", merchantAuthMiddleware, async (req, res) =
   });
   res.json({ success: true, order, invoice: order.invoiceNumber ? { invoiceNumber: order.invoiceNumber, purchaseId: order.purchaseId } : null });
 });
+apiRouter.post("/invoices/copy", merchantAuthMiddleware, (req, res) => {
+  const me = db.getTenant(req.tenantId);
+  if (!me) return res.status(404).json({ error: "TENANT_NOT_FOUND", message: "\u0627\u0644\u0645\u062A\u062C\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+  const title = String(req.body?.title || "\u0646\u0633\u062E\u0629 \u0641\u0627\u062A\u0648\u0631\u0629").slice(0, 120);
+  const bodyTxt = String(req.body?.body || "").slice(0, 500);
+  const text2 = String(req.body?.text || "").slice(0, 1500);
+  notify({
+    app: "merchant",
+    kind: "invoice_copy",
+    title,
+    body: text2 ? `${bodyTxt}
+
+${text2}` : bodyTxt,
+    linkTab: "sales",
+    tenantId: me.id,
+    dedupeKey: `invoicecopy_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    telegram: false,
+    ntfy: true
+  }).catch(() => {
+  });
+  res.json({ success: true, notified: true, to: me.tradeName || me.name });
+});
 apiRouter.post("/supply-orders/:id/invoice", merchantAuthMiddleware, async (req, res) => {
   const me = req.tenantId;
   const order = (db.getSchema().supplyOrders || []).find((o) => o.id === req.params.id);
