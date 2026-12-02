@@ -10981,8 +10981,9 @@ apiRouter.get("/subscriptions/payment-details", (_req, res) => {
     { bankName: s.subscriptionBankName || "", accountNumber: s.subscriptionAccountNumber || "", accountName: s.subscriptionAccountName || "" },
     { bankName: s.subscriptionBankName2 || "", accountNumber: s.subscriptionAccountNumber2 || "", accountName: s.subscriptionAccountName2 || "" }
   ].filter((a) => a.accountNumber);
+  const phones = Array.isArray(s.subscriptionNotifyPhones) ? s.subscriptionNotifyPhones : [];
   res.setHeader("Cache-Control", "no-store");
-  res.json({ accounts, configured: accounts.length > 0 });
+  res.json({ accounts, notifyPhones: phones, configured: accounts.length > 0 });
 });
 apiRouter.post("/subscriptions/upload-slip", merchantAuthMiddleware, async (req, res) => {
   try {

@@ -45,6 +45,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
   /* بيانات حساب السداد: تُقرأ من إعدادات المنصة، لا من الكود */
   const [payAccounts, setPayAccounts] = useState<{
     accounts: { bankName: string; accountNumber: string; accountName: string }[];
+    notifyPhones: string[];
     configured: boolean;
   } | null>(null);
   const [slipError, setSlipError] = useState('');
@@ -325,9 +326,12 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmitPayment}
-            className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border border-slate-200"
+            /* الوضع الرأسي: ترويسة ثابتة + جسم قابل للتمرير + أزرار ثابتة.
+               قبل ذلك كانت overflow-hidden بلا تمرير، فعندما تُرفع صورة الإشعار
+               يكبر المحتوى ويُدفع زر «تأكيد وإرسال الإشعار» خارج الشاشة. */
+            className="bg-white rounded-2xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
           >
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
               <div>
                 <h3 className="font-bold text-sm">سداد اشتراك {selectedPlanToPay.name}</h3>
                 <p className="text-[11px] text-slate-400">
@@ -343,7 +347,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs">
+            <div className="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto overflow-x-hidden flex-1 min-h-0">
               {/* Bankak Instruction Box */}
               <div className="p-4 bg-red-50 rounded-xl border border-red-200 space-y-2">
                 <span className="font-bold text-red-900 block">
@@ -373,6 +377,23 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
                     بيانات الحساب لم تُضبط بعد من إدارة المنصة — تواصل مع الدعم قبل التحويل.
                   </p>
                 )}
+                {payAccounts?.notifyPhones?.length ? (
+                  <div className="rounded-lg bg-white/70 p-2">
+                    <div className="text-[10.5px] font-black text-red-900">أرقام تُرسل إليها إشعارات التحويل:</div>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {payAccounts.notifyPhones.map((ph) => (
+                        <a
+                          key={ph}
+                          href={`tel:${ph.replace(/\s/g, '')}`}
+                          dir="ltr"
+                          className="rounded-lg border border-red-200 bg-white px-2 py-1 font-mono text-[11px] font-bold text-red-800"
+                        >
+                          {ph}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
                 <p className="text-[10px] text-slate-600 pt-1 border-t border-red-100">
                   يرجى إجراء التحويل من تطبيق بنكك وإدخال الرقم المرجعي لإشعار التحويل أدناه لتأكيد تجديد باقتك.
                 </p>
@@ -398,7 +419,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
                 </label>
                 {slipUrl ? (
                   <div className="relative overflow-hidden rounded-xl border border-emerald-300 bg-emerald-50">
-                    <img src={slipUrl} alt="إشعار التحويل" referrerPolicy="no-referrer" className="max-h-40 w-full object-contain" />
+                    <img src={slipUrl} alt="إشعار التحويل" referrerPolicy="no-referrer" className="max-h-32 w-full object-contain" />
                     <button
                       type="button"
                       onClick={() => setSlipUrl('')}
@@ -445,7 +466,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({ tenant, onRe
               />
             )}
 
-            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedPlanToPay(null)}

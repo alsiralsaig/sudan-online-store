@@ -1126,6 +1126,7 @@ class ApiClient {
   /** بيانات السداد التي يراها التاجر: أرقام الحساب فقط (بلا هواتف). */
   public async getSubscriptionPaymentDetails(): Promise<{
     accounts: { bankName: string; accountNumber: string; accountName: string }[];
+    notifyPhones: string[];
     configured: boolean;
   }> {
     return this.request('/subscriptions/payment-details');
