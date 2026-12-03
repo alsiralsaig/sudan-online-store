@@ -247,6 +247,15 @@ export const BranchesEmployeesView: React.FC<BranchesEmployeesViewProps> = ({
       .map(([k]) => k);
     if (empRole === 'owner') permissions.push('all');
     const pin = empPin.replace(/\D/g, '').slice(0, 6);
+    const pinDigits = pin.split('').map(Number);
+    const pinAscending = pinDigits.length >= 4 && pinDigits.every((digit, index) => index === 0 || digit === (pinDigits[index - 1] + 1) % 10);
+    const pinDescending = pinDigits.length >= 4 && pinDigits.every((digit, index) => index === 0 || digit === (pinDigits[index - 1] + 9) % 10);
+    const pinWeak = /^([0-9])\\1+$/.test(pin) || pinAscending || pinDescending || ['0000', '1234', '4321', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '123456', '654321', '1122', '1212', '2580'].includes(pin);
+    if ((!editingEmployee && pin.length < 4) || (pin.length > 0 && (pin.length < 4 || pinWeak))) {
+      setErrorMsg('اختَر رمزاً من 4 إلى 6 أرقام، وتجنب الأرقام المتكررة أو المتسلسلة والرموز الشائعة.');
+      setIsSubmitting(false);
+      return;
+    }
 
     /* هل تغيّر الدور أو الصلاحيات عن القيم المحفوظة؟ (وقتها تلزم موافقة المالك) */
     const sortedNew = [...permissions].sort().join(',');
@@ -298,7 +307,7 @@ export const BranchesEmployeesView: React.FC<BranchesEmployeesViewProps> = ({
         }
       } else {
         if (pin.length < 4) {
-          setErrorMsg('رمز الدخول 4 أرقام على الأقل.');
+          setErrorMsg('رمز الدخول من 4 إلى 6 أرقام، ويجب أن يكون غير متوقع.');
           setIsSubmitting(false);
           return;
         }
@@ -748,14 +757,14 @@ export const BranchesEmployeesView: React.FC<BranchesEmployeesViewProps> = ({
                 />
               </div>
               <div>
-                <label className="text-slate-400 block mb-1">الرمز السري (4-6 أرقام 🔒):</label>
+                <label className="text-slate-400 block mb-1">الرمز السري (4-6 أرقام غير متسلسلة 🔒):</label>
                 <input
                   type="password"
                   inputMode="numeric"
                   autoComplete="off"
                   value={empPin}
                   onChange={(e) => setEmpPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder={editingEmployee ? 'اتركه فاضي = بدون تغيير' : '4 أرقام على الأقل'}
+                  placeholder={editingEmployee ? 'اتركه فاضي = بدون تغيير' : 'رمز جديد من 4 إلى 6 أرقام'}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white outline-none font-mono tracking-widest"
                 />
               </div>
