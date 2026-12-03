@@ -45,7 +45,8 @@
     "preview:sale-journey": "tsx scripts/preview-sale-journey.ts",
     "test:sale-preview": "tsx scripts/test-sale-preview.ts",
     "test:backup-security": "tsx scripts/test-backup-security.ts",
-    "test:staff-pin-security": "tsx scripts/test-staff-pin-security.ts"
+    "test:staff-pin-security": "tsx scripts/test-staff-pin-security.ts",
+    "test:review-fixes": "tsx scripts/test-review-fixes.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -126,7 +126,6 @@ export function createApp() {
   // API routes (must come first)
   app.use('/api', apiRouter);
 
-  // Health check
   app.get('/api/health', (req, res) => {
     res.json({
       status: 'ok',
@@ -143,6 +142,16 @@ export function createApp() {
       media: { storage: storageMode() },
       alerts: { channels: channelsConfigured() },
     });
+  });
+
+  /*
+   * مسار API غير معروف يجب أن يُرَد عليه فوراً 404.
+   * قبل ذلك كان يمرّ إلى `app.get('*')` (صفحة HTML) ولا يجد ميدلوير قاعدة
+   * البيانات ما ينهي الطلب، فينتظر حتى MAX_HOLD_MS ثم تنتهي مدة Vercel
+   * برسالة 504 بعد ٣٠ ثانية — وهو ما جعل طلبات بسيطة تبدو كأن الخادم معطّل.
+   */
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'NOT_FOUND', message: 'المسار المطلوب غير موجود في هذه النسخة من الخادم.' });
   });
 
   // Static assets from public/

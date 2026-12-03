@@ -494,7 +494,7 @@ export const BranchesEmployeesView: React.FC<BranchesEmployeesViewProps> = ({
                   </div>
                   <div className="flex items-center justify-between text-slate-400">
                     <span>رمز الدخول:</span>
-                    <span className="font-mono tracking-widest">{emp.pin ? '••••' : 'بدون'}</span>
+                    <span className="font-mono tracking-widest">{(emp as any).pinHash || emp.pin ? 'مضبوط ✓' : 'غير مضبوط'}</span>
                   </div>
                 </div>
 
