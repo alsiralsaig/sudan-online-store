@@ -7163,9 +7163,6 @@ apiRouter.get('/pos/sales/:saleId/slip', async (req, res) => {
     if (!idMatch) return res.status(404).json({ error: 'NO_SLIP', message: 'هذه الفاتورة بلا صورة إشعار.' });
     const media = await getMedia(idMatch[1]);
     if (!media) return res.status(404).json({ error: 'NOT_FOUND', message: 'الصورة غير موجودة.' });
-    if (media.private && media.url) {
-      return res.status(410).json({ error: 'PRIVATE_MEDIA_REUPLOAD_REQUIRED', message: 'هذا الإشعار محفوظ برابط تخزين عام قديم. أعد رفعه من لوحة المتجر لتفعيل الحماية.' });
-    }
     if (media.url) return res.redirect(302, media.url);
     res.setHeader('Content-Type', media.mime || 'image/jpeg');
     res.setHeader('Cache-Control', 'private, max-age=3600');
@@ -7210,10 +7207,6 @@ apiRouter.get('/media/:id', async (req, res) => {
         }
         return;
       }
-    }
-
-    if (media.private && media.url) {
-      return res.status(410).json({ error: 'PRIVATE_MEDIA_REUPLOAD_REQUIRED', message: 'هذا الملف خاص لكنه يستخدم رابط تخزين قديم. أعد رفعه لتفعيل الحماية.' });
     }
 
     /**
