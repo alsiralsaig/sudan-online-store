@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { setSqlClient } from '../src/server/pg.ts';
+import { setEmployeeStaffPin } from '../src/server/staffPinSecurity.ts';
 
 process.env.SANAD_AUTH_SECRET = 'pos-atomic-test-secret-not-for-production-123456';
 process.env.SANAD_ADMIN_PASSWORD = 'pos-atomic-test-admin';
@@ -26,6 +27,8 @@ const { db } = await import('../src/server/db.ts');
 const { newMerchantCode, merchantCodeHash } = await import('../src/server/securitySessions.ts');
 
 await db.init();
+const employeePinColumn = await pglite.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'sanad_employees' AND column_name = 'pin'");
+assert.equal(employeePinColumn.rows.length, 1, 'legacy PIN column must remain available so old plaintext values can be nulled');
 const schema = db.getSchema() as any;
 const tenantId = 'tenant_alrowad';
 const branchId = 'branch_kht_main';
@@ -261,7 +264,12 @@ try {
   /* كاشير بلا صلاحية تعديل الأسعار */
   const cashierEmp = db.getSchema().employees.find((e: any) => e.tenantId === tenantId && e.role === 'cashier') as any;
   ok('يوجد كاشير في بيانات الاختبار', !!cashierEmp, cashierEmp?.id);
-  const staffLogin = await call('/auth/staff/login', 'POST', { employeeId: cashierEmp.id, pin: cashierEmp.pin }, token);
+  setEmployeeStaffPin(cashierEmp, '5837'); db.commit(); await db.flush();
+  await db.refresh();
+  const persistedCashier = db.getSchema().employees.find((e: any) => e.id === cashierEmp.id) as any;
+  assert.ok(persistedCashier?.pinHash, 'hashed PIN metadata must survive Postgres persistence');
+  assert.equal(persistedCashier?.pin, null, 'legacy plaintext PIN column must be cleared');
+  const staffLogin = await call('/auth/staff/login', 'POST', { employeeId: cashierEmp.id, pin: '5837' }, token);
   ok('دخول الكاشير برمزه السري', staffLogin.status === 200 && !!staffLogin.body?.token, staffLogin.body);
   const cashierCookie = `sanad_staff_token=${staffLogin.body.token}`;
   const listPrice = Number((db.getSchema().products.find((p: any) => p.id === P1) as any).sellingPriceSdg);
@@ -344,7 +352,8 @@ try {
   /* مدقّق بلا صلاحية إرجاع */
   const auditor = db.getSchema().employees.find((e: any) => e.tenantId === tenantId && e.role === 'auditor') as any;
   if (auditor) {
-    const audLogin = await call('/auth/staff/login', 'POST', { employeeId: auditor.id, pin: auditor.pin }, token);
+    setEmployeeStaffPin(auditor, '5926'); db.commit(); await db.flush();
+    const audLogin = await call('/auth/staff/login', 'POST', { employeeId: auditor.id, pin: '5926' }, token);
     ok('دخول المدقّق', audLogin.status === 200 && !!audLogin.body?.token, audLogin.body);
     const denied = await call('/pos/sales/sale_price_ok/refund', 'POST', { reason: 'محاولة' }, token, `sanad_staff_token=${audLogin.body.token}`);
     ok('مدقّق لا يُصدر إشعاراً دائناً', denied.status === 403 && denied.body.error === 'REFUND_FORBIDDEN', denied.body);

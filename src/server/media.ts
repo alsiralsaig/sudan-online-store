@@ -9,7 +9,7 @@
 import { query, transaction } from './pg.ts';
 import { newId } from './ids.ts';
 import { fastStart, isFastStart, looksLikeMp4 } from './mp4.ts';
-import { blobEnabled, putMedia, storageMode } from './storage.ts';
+import { blobEnabled, putMedia, revokePublicMediaUrl, storageMode } from './storage.ts';
 
 const TABLE = 'sanad_media';
 
@@ -39,6 +39,42 @@ function base64Bytes(b64: string): number {
 }
 
 let ready: Promise<void> | null = null;
+let legacyPrivateBlobCleanup: Promise<void> | null = null;
+
+/**
+ * Older payment slips may have been uploaded to public Blob before the
+ * private-media flag was introduced. Revoke those public objects and clear
+ * their URL so application routes can never redirect to a public copy.
+ * If revocation fails, keep the URL for a later retry and fail closed in the
+ * serving routes (they must not redirect private media).
+ */
+async function revokeLegacyPrivateBlobUrls(): Promise<void> {
+  if (legacyPrivateBlobCleanup) return legacyPrivateBlobCleanup;
+  legacyPrivateBlobCleanup = (async () => {
+    const { rows } = await query(
+      `SELECT id, url FROM ${TABLE} WHERE is_private = true AND url IS NOT NULL`
+    );
+    for (const row of rows) {
+      const id = String(row.id || '');
+      const url = String(row.url || '');
+      if (!id || !url) continue;
+      try {
+        await revokePublicMediaUrl(url);
+        await query(
+          `UPDATE ${TABLE} SET url = NULL, data = '' WHERE id = $1 AND is_private = true AND url = $2`,
+          [id, url]
+        );
+        console.info('[media] revoked legacy public URL for private media:', id);
+      } catch (error) {
+        // Keep the URL for retry, but never serve/redirect it from this API.
+        console.error('[media] failed to revoke legacy private Blob URL:', id, error);
+      }
+    }
+  })().finally(() => {
+    legacyPrivateBlobCleanup = null;
+  });
+  return legacyPrivateBlobCleanup;
+}
 
 export function ensureMediaTable(): Promise<void> {
   if (!ready) {
@@ -80,7 +116,9 @@ export function ensureMediaTable(): Promise<void> {
       throw err;
     });
   }
-  return ready;
+  return ready.then(async () => {
+    await revokeLegacyPrivateBlobUrls();
+  });
 }
 
 
@@ -165,10 +203,10 @@ export async function saveMedia(input: SaveMediaInput): Promise<SavedMedia> {
 
   const id = newId(kind === 'video' ? 'vid' : 'img');
 
-  // Files go to object storage; only the URL is written to the database.
-  // If the upload fails we keep the old behaviour rather than losing the file.
+  // Private payment slips must never be stored behind a public Blob URL.
+  // Keep them byte-backed in the database so the authenticated API remains the only read path.
   let blobUrl: string | null = null;
-  if (blobEnabled()) {
+  if (blobEnabled() && input.private !== true) {
     try {
       blobUrl = await putMedia(id, Buffer.from(base64, 'base64'), mime, kind);
     } catch (err) {

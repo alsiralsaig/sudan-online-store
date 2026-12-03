@@ -4,7 +4,7 @@
  * Callers MUST additionally check tenant status and compare revision against
  * the current stored code hash/password fingerprint on every request.
  */
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 export type SessionRole = 'admin' | 'merchant' | 'staff';
 export interface SessionClaims {
@@ -46,7 +46,7 @@ const MERCHANT_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // بلا I/O
 
 export function newMerchantCode(): string {
   const block = () =>
-    Array.from({ length: 4 }, () => MERCHANT_CODE_ALPHABET[Math.floor(Math.random() * MERCHANT_CODE_ALPHABET.length)]).join('');
+    Array.from({ length: 4 }, () => MERCHANT_CODE_ALPHABET[randomInt(MERCHANT_CODE_ALPHABET.length)]).join('');
   return `SND-${block()}-${block()}-${block()}`;
 }
 

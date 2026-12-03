@@ -5,13 +5,14 @@
  * وضاعت إعلانات وميديا. النسخة دي بتتحفظ يومياً برّه القاعدة نفسها.
  *
  * الشكل: ملف واحد مضغوط (gzip) فيه JSON لكل جدول sanad_*، محفوظ باسم
- * backups/sanad-YYYY-MM-DD-HHMM.json.gz، وبنحتفظ بآخر ٧ نسخ بس.
+ * backups/sanad-YYYY-MM-DD-HHMM.json.gz.enc، وبنحتفظ بآخر ٧ نسخ بس.
  *
  * ملاحظات مهمة:
  *  • الميديا ما بتتنقلش هنا — بقت في Blob أصلاً، والنسخة دي للبيانات.
  *  • في حد أقصى للحجم عشان ما نستهلكش الذاكرة (الدالة عندها ٣٠ ثانية).
  *  • لو التخزين مش مضبوط، بترجع رسالة واضحة بدل ما تفشل بصمت.
  */
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { put, list, del } from '@vercel/blob';
 import { query } from './pg.ts';
@@ -20,11 +21,43 @@ import { storageMode } from './storage.ts';
 /** أقصى حجم للنسخة قبل الضغط — القاعدة عندنا أصغر من كده بكتير. */
 const MAX_BACKUP_BYTES = 32 * 1024 * 1024;
 const KEEP_BACKUPS = 7;
+const BACKUP_MAGIC = Buffer.from('SANADBK1', 'ascii');
+const BACKUP_IV_BYTES = 12;
+const BACKUP_TAG_BYTES = 16;
+
+function backupKey(secret = process.env.SANAD_BACKUP_ENCRYPTION_KEY): Buffer {
+  if (typeof secret !== 'string' || secret.trim().length < 32) {
+    throw new Error('BACKUP_ENCRYPTION_KEY_NOT_CONFIGURED');
+  }
+  return createHash('sha256').update(secret, 'utf8').digest();
+}
+
+/** Encrypts compressed backup bytes before they enter public object storage. */
+export function encryptBackupPayload(data: Buffer, secret?: string): Buffer {
+  const iv = randomBytes(BACKUP_IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', backupKey(secret), iv);
+  const ciphertext = Buffer.concat([cipher.update(data), cipher.final()]);
+  return Buffer.concat([BACKUP_MAGIC, iv, cipher.getAuthTag(), ciphertext]);
+}
+
+/** Authenticated decryption helper for a future restore workflow and tests. */
+export function decryptBackupPayload(payload: Buffer, secret?: string): Buffer {
+  const headerBytes = BACKUP_MAGIC.length + BACKUP_IV_BYTES + BACKUP_TAG_BYTES;
+  if (payload.length < headerBytes || !payload.subarray(0, BACKUP_MAGIC.length).equals(BACKUP_MAGIC)) {
+    throw new Error('INVALID_BACKUP_ENVELOPE');
+  }
+  const ivStart = BACKUP_MAGIC.length;
+  const tagStart = ivStart + BACKUP_IV_BYTES;
+  const dataStart = tagStart + BACKUP_TAG_BYTES;
+  const decipher = createDecipheriv('aes-256-gcm', backupKey(secret), payload.subarray(ivStart, tagStart));
+  decipher.setAuthTag(payload.subarray(tagStart, dataStart));
+  return Buffer.concat([decipher.update(payload.subarray(dataStart)), decipher.final()]);
+}
+
 
 export interface BackupResult {
   ok: boolean;
   skipped?: string;
-  url?: string;
   name?: string;
   tables?: number;
   rows?: number;
@@ -36,7 +69,7 @@ export interface BackupResult {
 const stamp = (d: Date) => d.toISOString().replace(/[:T]/g, '-').slice(0, 16);
 
 export function backupName(at = new Date()): string {
-  return `backups/sanad-${stamp(at)}.json.gz`;
+  return `backups/sanad-${stamp(at)}.json.gz.enc`;
 }
 
 /** يبني محتوى النسخة من جدول بيانات وهمي — يُختبر بدون قاعدة. */
@@ -53,6 +86,10 @@ export function buildBackupPayload(
 }
 
 export async function runBackup(at = new Date()): Promise<BackupResult> {
+  if (!process.env.SANAD_BACKUP_ENCRYPTION_KEY || process.env.SANAD_BACKUP_ENCRYPTION_KEY.trim().length < 32) {
+    return { ok: false, skipped: 'BACKUP_ENCRYPTION_NOT_CONFIGURED', error: 'مفتاح تشفير النسخ الاحتياطية غير مضبوط.' };
+  }
+
   if (storageMode() !== 'blob') {
     return { ok: false, skipped: 'NO_BLOB_STORE', error: 'تخزين Blob غير مربوط — النسخة ما اتحفظتش.' };
   }
@@ -88,9 +125,11 @@ export async function runBackup(at = new Date()): Promise<BackupResult> {
     const payload = buildBackupPayload(tables, at);
     const gz = gzipSync(Buffer.from(payload.json, 'utf8'), { level: 9 });
     const name = backupName(at);
-    const uploaded = await put(name, gz, {
+    const encrypted = encryptBackupPayload(gz);
+    // Blob objects are public URLs; only authenticated ciphertext is stored there.
+    await put(name, encrypted, {
       access: 'public',
-      contentType: 'application/gzip',
+      contentType: 'application/octet-stream',
       addRandomSuffix: false,
     });
 
@@ -112,11 +151,10 @@ export async function runBackup(at = new Date()): Promise<BackupResult> {
 
     return {
       ok: true,
-      url: uploaded.url,
       name,
       tables: Object.keys(tables).length,
       rows: payload.rows,
-      bytes: gz.length,
+      bytes: encrypted.length,
       pruned,
     };
   } catch (err) {

@@ -236,6 +236,20 @@ export default function App() {
       setActivateMsg('اكتب كود الدخول كما وصلك من الإدارة (مثال: SND-XXXX-XXXX).');
       return;
     }
+    const employeeRows = newStoreEmployees.filter((row) => row.name.trim());
+    const hasWeakEmployeePin = employeeRows.some((row) => {
+      const pin = row.pin.trim();
+      const digits = pin.split('').map(Number);
+      const ascending = digits.length >= 4 && digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 1) % 10);
+      const descending = digits.length >= 4 && digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 9) % 10);
+      return !/^\d{4,6}$/.test(pin) || /^([0-9])\1+$/.test(pin) || ascending || descending ||
+        ['0000', '1234', '4321', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '123456', '654321', '1122', '1212', '2580'].includes(pin);
+    });
+    if (hasWeakEmployeePin) {
+      setActivateState('fail');
+      setActivateMsg('رمز كل موظف يجب أن يكون من 4 إلى 6 أرقام، وغير متكرر أو متسلسل أو شائع.');
+      return;
+    }
     setActivateState('working');
     setActivateMsg('');
     try {
@@ -284,7 +298,7 @@ export default function App() {
               name: row.name.trim(),
               phone: row.phone.trim(),
               role: row.role as any,
-              pin: row.pin.trim() || '0000',
+              pin: row.pin.trim(),
               permissions: [],
               maxDiscountPct: row.role === 'cashier' ? 10 : 20,
               isActive: true,
@@ -843,15 +857,16 @@ export default function App() {
                       <option value="inventory_officer">أمين مخزن</option>
                     </select>
                     <input
+                      type="password"
                       value={row.pin}
                       onChange={(e) =>
                         setNewStoreEmployees((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, pin: e.target.value } : r))
+                          prev.map((r, i) => (i === idx ? { ...r, pin: e.target.value.replace(/\D/g, '').slice(0, 6) } : r))
                         )
                       }
-                      placeholder="PIN"
+                      placeholder="PIN 4-6"
                       inputMode="numeric"
-                      maxLength={4}
+                      maxLength={6}
                       dir="ltr"
                       className="w-16 rounded-lg border border-slate-300 px-2 py-1.5 text-center text-[11px] font-mono focus:border-emerald-500 focus:outline-none"
                     />

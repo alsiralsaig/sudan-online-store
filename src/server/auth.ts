@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { db } from './db.ts';
+import { verifyAndMigrateEmployeePin } from './staffPinSecurity.ts';
 import {
   adminRevision,
   merchantCodeHash,
@@ -121,18 +122,18 @@ export function adminAuthMiddleware(req: Request, res: Response, next: NextFunct
 export function merchantAuthMiddleware(req: Request, res: Response, next: NextFunction) {
   const secret = getSecret();
   if (!validSigningSecret(secret)) {
-    // Dev fallback: honor legacy x-tenant-id header when auth not configured
+    // Development-only fallback: never trust caller-supplied actor identity/role.
+    if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+      return res.status(500).json({ error: 'AUTH_NOT_CONFIGURED', message: 'إعدادات الأمان غير مكتملة في الخادم.' });
+    }
     const fallbackId = (req.headers['x-tenant-id'] as string) || 'tenant_alrowad';
     const fallbackTenant = db.getTenant(fallbackId);
     if (!fallbackTenant) return res.status(404).json({ error: 'المنشأة غير موجودة في النظام' });
     const authReq = req as AuthenticatedRequest;
     authReq.tenantId = fallbackId;
-    const rawActorName = (req.headers['x-actor-name'] as string) || '';
-    let decodedActorName = fallbackTenant.ownerName || fallbackTenant.tradeName || 'مالك المتجر';
-    if (rawActorName) { try { decodedActorName = decodeURIComponent(rawActorName); } catch { decodedActorName = rawActorName; } }
-    authReq.actorName = decodedActorName;
-    authReq.actorRole = (req.headers['x-actor-role'] as string) || 'owner';
-    authReq.actorId = (req.headers['x-actor-id'] as string) || 'emp_owner_' + fallbackId;
+    authReq.actorName = fallbackTenant.ownerName || fallbackTenant.tradeName || 'مالك المتجر';
+    authReq.actorRole = 'owner';
+    authReq.actorId = 'emp_owner_' + fallbackId;
     authReq.authRole = 'merchant';
     return next();
   }
@@ -164,21 +165,17 @@ export function merchantAuthMiddleware(req: Request, res: Response, next: NextFu
   if (staffToken) {
     const staffClaims = verifySession(staffToken, secret, 'staff');
     if (!staffClaims || staffClaims.tenantId !== tenant.id) {
-      /*
-       * رمز موظف قديم/لا يخص هذا المتجر لا يعني أن التاجر خارج حسابه.
-       * قبل: كان كل طلب يُرفض برسالة «جلسة الموظف غير صالحة» فيبدو التطبيق
-       * معطلاً بعد تسجيل دخول ناجح. الآن: نتجاهله ونكمل بجلسة المتجر
-       * (ونمسحه من الجهاز في الواجهة عند رؤية staffSession=false).
-       */
-      authReq.actorId = `emp_owner_${tenant.id}`;
-      authReq.actorName = tenant.ownerName || tenant.tradeName || 'مالك المتجر';
-      authReq.actorRole = 'owner';
-      authReq.authRole = 'merchant';
-      (req as any).merchantClaims = claims;
-      return next();
+      // A present but invalid staff cookie must never silently fall back to
+      // the merchant owner identity. Clear it and require a fresh request/login.
+      clearCookie(res, 'sanad_staff_token');
+      return res.status(401).json({
+        error: 'STAFF_SESSION_INVALID',
+        message: 'انتهت جلسة الموظف أو لم تعد صالحة لهذا المتجر. حدّث الصفحة وسجّل الدخول مجدداً.',
+      });
     }
     const staffEmployee = (db.getSchema().employees || []).find((e) => e.id === staffClaims.employeeId && e.tenantId === tenant.id);
     if (!staffEmployee || staffEmployee.isActive === false) {
+      clearCookie(res, 'sanad_staff_token');
       return res.status(403).json({ error: 'STAFF_REVOKED', message: 'هذا الموظف غير مفعّل — راجع مالك المتجر.' });
     }
     authReq.actorId = staffEmployee.id;
@@ -190,30 +187,12 @@ export function merchantAuthMiddleware(req: Request, res: Response, next: NextFu
     return next();
   }
 
-  // Validate actor belongs to this tenant
-  const rawActorId = (req.headers['x-actor-id'] as string) || 'emp_owner_' + tenant.id;
-  const rawActorName = (req.headers['x-actor-name'] as string) || '';
-  let decodedName = tenant.ownerName || tenant.tradeName || 'مالك المتجر';
-  if (rawActorName) {
-    try { decodedName = decodeURIComponent(rawActorName); } catch { decodedName = rawActorName; }
-  }
-  const rawRole = (req.headers['x-actor-role'] as string) || 'owner';
-  // If actorId provided, ensure it belongs to tenant; otherwise default to tenant owner
-  const employees = db.getSchema().employees || [];
-  const employee = employees.find((e) => e.id === rawActorId);
-  if (employee) {
-    if (employee.tenantId !== tenant.id) {
-      return res.status(403).json({ error: 'FORBIDDEN_ACTOR', message: 'هذا المستخدم لا يتبع هذا المتجر.' });
-    }
-    authReq.actorId = employee.id;
-    authReq.actorName = employee.name;
-    authReq.actorRole = employee.role;
-  } else {
-    // Fallback to tenant owner identity
-    authReq.actorId = `emp_owner_${tenant.id}`;
-    authReq.actorName = decodedName;
-    authReq.actorRole = rawRole || 'owner';
-  }
+  // A valid merchant session represents the merchant owner. Actor identity
+  // must never be selected by x-actor-* headers; staff identity is established
+  // exclusively by the signed sanad_staff_token branch above.
+  authReq.actorId = `emp_owner_${tenant.id}`;
+  authReq.actorName = tenant.ownerName || tenant.tradeName || 'مالك المتجر';
+  authReq.actorRole = 'owner';
   authReq.authRole = 'merchant';
   (req as any).merchantClaims = claims;
   next();
@@ -282,15 +261,14 @@ export function listStaffForLogin(tenantId: string): { id: string; name: string;
     .map((e) => ({ id: e.id, name: e.name, role: e.role }));
 }
 
-/** يتحقق من رمز الموظف داخل متجر محدد. */
+/** يتحقق من رمز الموظف؛ ينقل الرمز القديم إلى scrypt بعد أول تحقق ناجح. */
 export function staffPinMatches(tenantId: string, employeeId: string, pin: unknown): { employee?: any; error?: 'EMPLOYEE_NOT_FOUND' | 'INVALID_PIN' } {
-  const pinClean = String(pin ?? '').replace(/\D/g, '').slice(0, 6);
-  if (pinClean.length < 4) return { error: 'INVALID_PIN' };
   const employee = (db.getSchema().employees || []).find((e) => e.id === employeeId && e.tenantId === tenantId);
   if (!employee || employee.isActive === false) return { error: 'EMPLOYEE_NOT_FOUND' };
-  const actual = String((employee as any).pin || '');
-  if (!actual) return { error: 'INVALID_PIN' };
-  return actual === pinClean ? { employee } : { error: 'INVALID_PIN' };
+  const wasLegacy = !employee.pinHash && typeof employee.pin === 'string';
+  if (!verifyAndMigrateEmployeePin(employee as any, pin)) return { error: 'INVALID_PIN' };
+  if (wasLegacy) db.commit();
+  return { employee };
 }
 
 export function merchantCodeMatchesForLogin(inputCode: string): { tenant: any; hash: string } | null {

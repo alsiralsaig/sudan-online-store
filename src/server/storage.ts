@@ -18,7 +18,16 @@
  * Everything degrades: with no token configured the old in-database path still
  * works, so local development and older deployments keep functioning.
  */
-import { put } from '@vercel/blob';
+import { del, put } from '@vercel/blob';
+
+/**
+ * Revoke a legacy public Blob object. Used when a payment-slip row that should
+ * be private is discovered with a pre-hardening public URL.
+ */
+export async function revokePublicMediaUrl(url: string): Promise<void> {
+  if (!blobEnabled()) throw new Error('BLOB_READ_WRITE_TOKEN is not configured');
+  await del(url);
+}
 
 /** True when Blob is configured (a store was created and linked in Vercel). */
 export function blobEnabled(): boolean {
