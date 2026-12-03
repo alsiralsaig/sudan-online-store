@@ -27,6 +27,8 @@ const { db } = await import('../src/server/db.ts');
 const { newMerchantCode, merchantCodeHash } = await import('../src/server/securitySessions.ts');
 
 await db.init();
+const employeePinColumn = await pglite.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'sanad_employees' AND column_name = 'pin'");
+assert.equal(employeePinColumn.rows.length, 1, 'legacy PIN column must remain available so old plaintext values can be nulled');
 const schema = db.getSchema() as any;
 const tenantId = 'tenant_alrowad';
 const branchId = 'branch_kht_main';
@@ -263,6 +265,10 @@ try {
   const cashierEmp = db.getSchema().employees.find((e: any) => e.tenantId === tenantId && e.role === 'cashier') as any;
   ok('يوجد كاشير في بيانات الاختبار', !!cashierEmp, cashierEmp?.id);
   setEmployeeStaffPin(cashierEmp, '5837'); db.commit(); await db.flush();
+  await db.refresh();
+  const persistedCashier = db.getSchema().employees.find((e: any) => e.id === cashierEmp.id) as any;
+  assert.ok(persistedCashier?.pinHash, 'hashed PIN metadata must survive Postgres persistence');
+  assert.equal(persistedCashier?.pin, null, 'legacy plaintext PIN column must be cleared');
   const staffLogin = await call('/auth/staff/login', 'POST', { employeeId: cashierEmp.id, pin: '5837' }, token);
   ok('دخول الكاشير برمزه السري', staffLogin.status === 200 && !!staffLogin.body?.token, staffLogin.body);
   const cashierCookie = `sanad_staff_token=${staffLogin.body.token}`;
