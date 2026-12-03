@@ -122,18 +122,18 @@ export function adminAuthMiddleware(req: Request, res: Response, next: NextFunct
 export function merchantAuthMiddleware(req: Request, res: Response, next: NextFunction) {
   const secret = getSecret();
   if (!validSigningSecret(secret)) {
-    // Dev fallback: honor legacy x-tenant-id header when auth not configured
-    const fallbackId = (req.headers['x-tenant-id'] as string) || 'tenant_alrowad';
+    // Development-only fallback: never trust caller-supplied actor identity/role.
+    if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+      return res.status(500).json({ error: 'AUTH_NOT_CONFIGURED', message: 'إعدادات الأمان غير مكتملة في الخادم.' });
+    }
+    const fallbackId = 'tenant_alrowad';
     const fallbackTenant = db.getTenant(fallbackId);
     if (!fallbackTenant) return res.status(404).json({ error: 'المنشأة غير موجودة في النظام' });
     const authReq = req as AuthenticatedRequest;
     authReq.tenantId = fallbackId;
-    const rawActorName = (req.headers['x-actor-name'] as string) || '';
-    let decodedActorName = fallbackTenant.ownerName || fallbackTenant.tradeName || 'مالك المتجر';
-    if (rawActorName) { try { decodedActorName = decodeURIComponent(rawActorName); } catch { decodedActorName = rawActorName; } }
-    authReq.actorName = decodedActorName;
-    authReq.actorRole = (req.headers['x-actor-role'] as string) || 'owner';
-    authReq.actorId = (req.headers['x-actor-id'] as string) || 'emp_owner_' + fallbackId;
+    authReq.actorName = fallbackTenant.ownerName || fallbackTenant.tradeName || 'مالك المتجر';
+    authReq.actorRole = 'owner';
+    authReq.actorId = 'emp_owner_' + fallbackId;
     authReq.authRole = 'merchant';
     return next();
   }
@@ -191,30 +191,12 @@ export function merchantAuthMiddleware(req: Request, res: Response, next: NextFu
     return next();
   }
 
-  // Validate actor belongs to this tenant
-  const rawActorId = (req.headers['x-actor-id'] as string) || 'emp_owner_' + tenant.id;
-  const rawActorName = (req.headers['x-actor-name'] as string) || '';
-  let decodedName = tenant.ownerName || tenant.tradeName || 'مالك المتجر';
-  if (rawActorName) {
-    try { decodedName = decodeURIComponent(rawActorName); } catch { decodedName = rawActorName; }
-  }
-  const rawRole = (req.headers['x-actor-role'] as string) || 'owner';
-  // If actorId provided, ensure it belongs to tenant; otherwise default to tenant owner
-  const employees = db.getSchema().employees || [];
-  const employee = employees.find((e) => e.id === rawActorId);
-  if (employee) {
-    if (employee.tenantId !== tenant.id) {
-      return res.status(403).json({ error: 'FORBIDDEN_ACTOR', message: 'هذا المستخدم لا يتبع هذا المتجر.' });
-    }
-    authReq.actorId = employee.id;
-    authReq.actorName = employee.name;
-    authReq.actorRole = employee.role;
-  } else {
-    // Fallback to tenant owner identity
-    authReq.actorId = `emp_owner_${tenant.id}`;
-    authReq.actorName = decodedName;
-    authReq.actorRole = rawRole || 'owner';
-  }
+  // A valid merchant session represents the merchant owner. Actor identity
+  // must never be selected by x-actor-* headers; staff identity is established
+  // exclusively by the signed sanad_staff_token branch above.
+  authReq.actorId = `emp_owner_${tenant.id}`;
+  authReq.actorName = tenant.ownerName || tenant.tradeName || 'مالك المتجر';
+  authReq.actorRole = 'owner';
   authReq.authRole = 'merchant';
   (req as any).merchantClaims = claims;
   next();
