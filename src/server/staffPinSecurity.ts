@@ -20,7 +20,10 @@ export function normalizeStaffPin(value: unknown): string | null {
   if (typeof value !== 'string' || !/^\d{4,6}$/.test(value)) return null;
   if (/^(\d)\1+$/.test(value)) return null;
   if (['0000', '1234', '4321', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '123456', '654321', '1122', '1212', '2580'].includes(value)) return null;
-  if (value.length === 4 && ['0123', '2345', '3456', '4567', '5678', '6789', '9876', '8765', '7654', '6543', '5432', '3210'].includes(value)) return null;
+  const digits = value.split('').map(Number);
+  const ascending = digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 1) % 10);
+  const descending = digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 9) % 10);
+  if (ascending || descending) return null;
   return value;
 }
 
