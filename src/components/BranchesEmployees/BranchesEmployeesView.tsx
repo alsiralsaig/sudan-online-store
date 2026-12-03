@@ -250,7 +250,7 @@ export const BranchesEmployeesView: React.FC<BranchesEmployeesViewProps> = ({
     const pinDigits = pin.split('').map(Number);
     const pinAscending = pinDigits.length >= 4 && pinDigits.every((digit, index) => index === 0 || digit === (pinDigits[index - 1] + 1) % 10);
     const pinDescending = pinDigits.length >= 4 && pinDigits.every((digit, index) => index === 0 || digit === (pinDigits[index - 1] + 9) % 10);
-    const pinWeak = /^([0-9])\\1+$/.test(pin) || pinAscending || pinDescending || ['0000', '1234', '4321', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '123456', '654321', '1122', '1212', '2580'].includes(pin);
+    const pinWeak = /^([0-9])\1+$/.test(pin) || pinAscending || pinDescending || ['0000', '1234', '4321', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '123456', '654321', '1122', '1212', '2580'].includes(pin);
     if ((!editingEmployee && pin.length < 4) || (pin.length > 0 && (pin.length < 4 || pinWeak))) {
       setErrorMsg('اختَر رمزاً من 4 إلى 6 أرقام، وتجنب الأرقام المتكررة أو المتسلسلة والرموز الشائعة.');
       setIsSubmitting(false);
