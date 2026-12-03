@@ -185,7 +185,7 @@ try {
 
   console.log('\n٧. الإدارة تفكّ القفل (لا يبقى المالك مقفلاً بلا مخرج)');
   {
-    const owner = await call('/auth/admin/login', 'POST', { password: process.env.SANAD_ADMIN_PASSWORD }, undefined, '');
+    const owner = await call('/auth/admin/login', 'POST', { password: process.env.SANAD_ADMIN_PASSWORD }, undefined, {});
     ok('دخول الإدارة ناجح', owner.status === 200 && !!owner.body.token, owner.status);
     const adminToken = owner.body.token;
     const unlock = await call('/admin/staff-pin/unlock', 'POST', { tenantId, employeeId: strongEmployee.id }, adminToken);
