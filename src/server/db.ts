@@ -323,6 +323,8 @@ const INITIAL_EMPLOYEES: Employee[] = [
     email: 'ahmed@alrowad.sd',
     phone: '0912000001',
     role: 'owner',
+    // Keep the legacy column in the inferred Postgres schema so migrations can write NULL and erase old plaintext values.
+    pin: undefined,
     permissions: ['all'],
     maxDiscountPct: 50,
     isActive: true,
