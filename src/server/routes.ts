@@ -8513,7 +8513,7 @@ apiRouter.post('/notifications/scan', async (_req, res) => {
   res.json({ success: true, ...result });
 });
 
-apiRouter.get('/cron/notify-scan', async (_req, res) => {
+apiRouter.get('/cron/notify-scan', cronAuthMiddleware, async (_req, res) => {
   /* الفحص المجدول هو المصدر الوحيد لتنبيه الجوال — مرة واحدة في اليوم */
   const result = await runNotificationScan({ push: true });
   res.json({ success: true, ...result });
@@ -8525,7 +8525,7 @@ apiRouter.get('/cron/notify-scan', async (_req, res) => {
  * في كرون واحد بس متاح على الخطة المجانية، فبنجمع أكتر من مهمة في نفس الطلب:
  * تحديث الأسعار اليومي كمان بينادي المراقبة، والفحص هنا للطلب اليدوي.
  */
-apiRouter.get('/cron/watchdog', async (_req, res) => {
+apiRouter.get('/cron/watchdog', cronAuthMiddleware, async (_req, res) => {
   const report = await runWatchdog();
   res.status(report.ok ? 200 : 503).json(report);
 });
@@ -8536,7 +8536,7 @@ apiRouter.get('/cron/watchdog', async (_req, res) => {
  * بتستخدم التوكن من متغيّرات البيئة على السيرفر، فما تحتاج تبعت التوكن في أي
  * محادثة — الرد بيقول اتبعتت ولا لأ والسبب.
  */
-apiRouter.get('/cron/test-alert', async (_req, res) => {
+apiRouter.get('/cron/test-alert', adminAuthMiddleware, async (_req, res) => {
   if (!anyChannelConfigured()) {
     return res.status(400).json({
       ok: false,
