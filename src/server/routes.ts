@@ -91,7 +91,7 @@ import {
   destroyStaffSession,
 } from './auth.ts';
 import { adminRevision, newMerchantCode, merchantCodeHash, validSigningSecret, verifySession } from './securitySessions.ts';
-import { setEmployeeStaffPin, verifyAndMigrateEmployeePin, consumeStaffPinAttempt, clearStaffPinAttempts } from './staffPinSecurity.ts';
+import { normalizeStaffPin, setEmployeeStaffPin, verifyAndMigrateEmployeePin, consumeStaffPinAttempt, clearStaffPinAttempts } from './staffPinSecurity.ts';
 import crypto from 'node:crypto';
 
 export const apiRouter = Router();
@@ -1235,6 +1235,9 @@ apiRouter.post('/employees', merchantAuthMiddleware, (req, res) => {
   if (!name || !role) {
     return res.status(400).json({ error: 'الاسم والمسمى الوظيفي مطلوبان' });
   }
+  if (!normalizeStaffPin(typeof pin === 'string' ? pin : '')) {
+    return res.status(400).json({ error: 'INVALID_OR_WEAK_PIN', message: 'أدخل رمزاً من 4 إلى 6 أرقام، وتجنب الرموز السهلة أو المتوقعة.' });
+  }
 
   /*
    * تصريح المالك — إضافة موظف بدور «المالك» أو بصلاحيات حساسة (إدارة موظفين،
@@ -1315,6 +1318,9 @@ apiRouter.put('/employees/:id', merchantAuthMiddleware, (req, res) => {
    * ترقية موظف إلى «المالك» أو منحه صلاحيات حساسة تمر بنفس بوابة التصريح،
    * وإلا لأمكن التحايل على بوابة الإضافة بتعديل موظف موجود.
    */
+  if (typeof pin === 'string' && pin.trim() && !normalizeStaffPin(pin)) {
+    return res.status(400).json({ error: 'INVALID_OR_WEAK_PIN', message: 'أدخل رمزاً من 4 إلى 6 أرقام، وتجنب الرموز السهلة أو المتوقعة.' });
+  }
   const nextRole = typeof role === 'string' && role ? role : emp.role;
   const nextPerms = Array.isArray(permissions) ? permissions.map(String) : (emp.permissions || []);
   const actorIsOwner = (resolveOwnerEmployee(authReq.tenantId, authReq.actorId)?.role || authReq.actorRole) === 'owner';
