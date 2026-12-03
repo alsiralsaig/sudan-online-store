@@ -48,7 +48,7 @@
     "test:staff-pin-security": "tsx scripts/test-staff-pin-security.ts",
     "test:review-fixes": "tsx scripts/test-review-fixes.ts",
     "audit:media-revoke": "tsx scripts/media-revoke-audit.ts",
-    "ci": "npm run lint && npm run build:frontend && npm run build:server && npm run test:staff-pin-security && npm run test:review-fixes && npm run test:pos-atomic && npm run test:media"
+    "ci": "npm run lint && npm run build:frontend && npm run build:server && npm run test:staff-pin-security && npm run test:review-fixes && npm run test:pos-atomic && npm run db:test:media"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
