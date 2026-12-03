@@ -1,0 +1,65 @@
+name: CI
+
+# الفكرة: لا يُنشَر أي كود سيرفر لم يُبنَ ولم يُختبر.
+# api/index.js كان يُبنى يدوياً ويُرفع مع الكوميت، فأي تعديل على src/server
+# بلا npm run build كان يُنشر كوداً قديماً بصمت. الآن يُبنى في CI حصراً،
+# وخطوة "التحقق من تطابق الحزمة" تفشل إذا اختلف الملف المرفوع عن ناتج المصدر.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: تثبيت الاعتماديات
+        run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+
+      - name: فحص الأنواع (TypeScript)
+        run: npm run lint
+
+      - name: بناء الموقع (Vite)
+        run: npm run build:frontend
+
+      - name: بناء دالة الخادم (esbuild → api/index.js)
+        run: npm run build:server
+
+      # حماية من «نسيان البناء»: إذا كان الملف المرفوع مختلفاً عن الناتج من
+      # المصدر، فهذا يعني أن أحدهم عدّل src/server ولم يُحدّث الحزمة.
+      - name: التحقق من تطابق حزمة الخادم مع المصدر
+        run: |
+          if ! git diff --quiet -- api/index.js; then
+            echo "::error file=api/index.js::حزمة الخادم المرفوعة لا تطابق المصدر. شغّل npm run build وارفع api/index.js مع التعديل."
+            git --no-pager diff --stat -- api/index.js
+            exit 1
+          fi
+          echo "✅ api/index.js مطابق للمصدر."
+
+      - name: اختبارات الأمان والـPOS والإعلام
+        run: |
+          npm run test:staff-pin-security
+          npm run test:review-fixes
+          npm run test:pos-atomic
+          npm run test:media
+
+      - name: أرشفة حزمة الخادم المبنية
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-bundle
+          path: api/index.js
+          retention-days: 14
