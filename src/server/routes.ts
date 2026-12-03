@@ -95,6 +95,25 @@ import crypto from 'node:crypto';
 
 export const apiRouter = Router();
 
+/** Vercel Cron sends Authorization: Bearer <CRON_SECRET>. Never expose cron jobs publicly. */
+function cronAuthMiddleware(req: Request, res: Response, next: NextFunction) {
+  const expected = process.env.CRON_SECRET;
+  const authorization = req.headers.authorization || '';
+  const prefix = 'Bearer ';
+  if (typeof expected !== 'string' || expected.length < 32) {
+    return res.status(503).json({ error: 'CRON_AUTH_NOT_CONFIGURED', message: 'إعداد حماية المهام المجدولة غير مكتمل.' });
+  }
+  if (!authorization.startsWith(prefix)) {
+    return res.status(401).json({ error: 'CRON_UNAUTHORIZED' });
+  }
+  const supplied = Buffer.from(authorization.slice(prefix.length), 'utf8');
+  const configured = Buffer.from(expected, 'utf8');
+  if (supplied.length !== configured.length || !crypto.timingSafeEqual(supplied, configured)) {
+    return res.status(401).json({ error: 'CRON_UNAUTHORIZED' });
+  }
+  return next();
+}
+
 apiRouter.get('/barcode-lookup/:barcode', barcodeLookupHandler);
 
 // Backwards-compatible header fallback (NOT security): kept only for unmigrated public helpers
@@ -1038,7 +1057,22 @@ apiRouter.post('/branches', merchantAuthMiddleware, (req, res) => {
    ========================================================================= */
 apiRouter.get('/employees', merchantAuthMiddleware, (req, res) => {
   const authReq = req as AuthenticatedRequest;
-  const employees = db.getSchema().employees.filter((e) => e.tenantId === authReq.tenantId);
+  const employees = db.getSchema().employees
+    .filter((e) => e.tenantId === authReq.tenantId)
+    // PIN is an authentication secret and must never be returned by a list API.
+    .map((e) => ({
+      id: e.id,
+      tenantId: e.tenantId,
+      branchId: e.branchId,
+      name: e.name,
+      email: e.email,
+      phone: e.phone,
+      role: e.role,
+      permissions: e.permissions,
+      maxDiscountPct: e.maxDiscountPct,
+      isActive: e.isActive,
+      createdAt: e.createdAt,
+    }));
   res.json({ employees });
 });
 
@@ -4248,7 +4282,7 @@ apiRouter.post('/admin/currency/alerts/run', adminAuthMiddleware, async (_req, r
 });
 
 /** Daily cron: keeps the numbers fresh even if nobody opens the page. */
-apiRouter.get('/cron/currency-rates', async (_req, res) => {
+apiRouter.get('/cron/currency-rates', cronAuthMiddleware, async (_req, res) => {
   const result = await refreshLiveRates('تحديث يومي تلقائي');
   await db.flush({ lock: false }).catch(() => {});
   // الخطة المجانية بتسمح بكرونين بس، فبنستغل الكرون اليومي ده في:
@@ -7129,6 +7163,9 @@ apiRouter.get('/pos/sales/:saleId/slip', async (req, res) => {
     if (!idMatch) return res.status(404).json({ error: 'NO_SLIP', message: 'هذه الفاتورة بلا صورة إشعار.' });
     const media = await getMedia(idMatch[1]);
     if (!media) return res.status(404).json({ error: 'NOT_FOUND', message: 'الصورة غير موجودة.' });
+    if (media.private && media.url) {
+      return res.status(410).json({ error: 'PRIVATE_MEDIA_REUPLOAD_REQUIRED', message: 'هذا الإشعار محفوظ برابط تخزين عام قديم. أعد رفعه من لوحة المتجر لتفعيل الحماية.' });
+    }
     if (media.url) return res.redirect(302, media.url);
     res.setHeader('Content-Type', media.mime || 'image/jpeg');
     res.setHeader('Cache-Control', 'private, max-age=3600');
@@ -7173,6 +7210,10 @@ apiRouter.get('/media/:id', async (req, res) => {
         }
         return;
       }
+    }
+
+    if (media.private && media.url) {
+      return res.status(410).json({ error: 'PRIVATE_MEDIA_REUPLOAD_REQUIRED', message: 'هذا الملف خاص لكنه يستخدم رابط تخزين قديم. أعد رفعه لتفعيل الحماية.' });
     }
 
     /**
@@ -8511,7 +8552,7 @@ apiRouter.get('/cron/test-alert', async (_req, res) => {
 });
 
 /** نسخة احتياطية يدوية (اليومية بتشتغل مع كرون الأسعار). */
-apiRouter.get('/cron/backup', async (_req, res) => {
+apiRouter.get('/cron/backup', cronAuthMiddleware, async (_req, res) => {
   const result = await runBackup();
   res.status(result.ok ? 200 : 500).json(result);
 });
