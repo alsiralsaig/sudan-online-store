@@ -1286,7 +1286,7 @@ apiRouter.post('/employees', merchantAuthMiddleware, (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
-  if (!setEmployeeStaffPin(newEmployee, typeof pin === 'string' ? pin : '')) {
+  if (!setEmployeeStaffPin(newEmployee as any, typeof pin === 'string' ? pin : '')) {
     return res.status(400).json({ error: 'INVALID_OR_WEAK_PIN', message: 'أدخل رمزاً من 4 إلى 6 أرقام، وتجنب الرموز السهلة أو المتوقعة.' });
   }
   db.getSchema().employees.push(newEmployee);
