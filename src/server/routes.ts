@@ -1314,6 +1314,12 @@ apiRouter.put('/employees/:id', merchantAuthMiddleware, (req, res) => {
   if (!emp) return res.status(404).json({ error: 'الموظف غير موجود' });
 
   const { name, email, phone, role, pin, branchId, maxDiscountPct, permissions, isActive, approvalId } = req.body || {};
+  // PIN is an authentication credential: only the authenticated store owner
+  // may set or rotate another employee's PIN. General employee-edit approval
+  // must not implicitly grant credential-management rights.
+  if (typeof pin === 'string' && pin.trim() && authReq.actorRole !== 'owner' && authReq.actorRole !== 'super_admin') {
+    return res.status(403).json({ error: 'OWNER_ONLY_PIN_CHANGE', message: 'تغيير الرمز السري للموظفين متاح لمالك المتجر فقط.' });
+  }
   /*
    * ترقية موظف إلى «المالك» أو منحه صلاحيات حساسة تمر بنفس بوابة التصريح،
    * وإلا لأمكن التحايل على بوابة الإضافة بتعديل موظف موجود.
