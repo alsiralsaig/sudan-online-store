@@ -73,7 +73,7 @@ export function verifyAndMigrateEmployeePin(employee: PinEmployee, value: unknow
   if (employee.pinHash) return verifyStaffPinHash(pin, employee.pinHash);
   const legacy = typeof employee.pin === 'string' ? employee.pin : '';
   if (!/^\d{4,6}$/.test(legacy) || !safeLegacyEqual(pin, legacy)) return false;
-  return setEmployeeStaffPin(employee, pin);
+  const salt = randomBytes(16);\n  const derived = scryptSync(pin, salt, KEY_LENGTH, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: 64 * 1024 * 1024 });\n  employee.pinHash = `scrypt\\u0024${SCRYPT_N}\\u0024${SCRYPT_R}\\u0024${SCRYPT_P}\\u0024${salt.toString('base64url')}\\u0024${derived.toString('base64url')}`;\n  employee.pinVersion = 1;\n  employee.pinUpdatedAt = new Date().toISOString();\n  delete employee.pin;\n  return true;
 }
 
 const localAttempts = new Map<string, { count: number; windowStartedAt: number; lockedUntil: number }>();
