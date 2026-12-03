@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { db } from './db.ts';
+import { verifyAndMigrateEmployeePin } from './staffPinSecurity.ts';
 import {
   adminRevision,
   merchantCodeHash,
@@ -282,15 +283,14 @@ export function listStaffForLogin(tenantId: string): { id: string; name: string;
     .map((e) => ({ id: e.id, name: e.name, role: e.role }));
 }
 
-/** يتحقق من رمز الموظف داخل متجر محدد. */
+/** يتحقق من رمز الموظف؛ ينقل الرمز القديم إلى scrypt بعد أول تحقق ناجح. */
 export function staffPinMatches(tenantId: string, employeeId: string, pin: unknown): { employee?: any; error?: 'EMPLOYEE_NOT_FOUND' | 'INVALID_PIN' } {
-  const pinClean = String(pin ?? '').replace(/\D/g, '').slice(0, 6);
-  if (pinClean.length < 4) return { error: 'INVALID_PIN' };
   const employee = (db.getSchema().employees || []).find((e) => e.id === employeeId && e.tenantId === tenantId);
   if (!employee || employee.isActive === false) return { error: 'EMPLOYEE_NOT_FOUND' };
-  const actual = String((employee as any).pin || '');
-  if (!actual) return { error: 'INVALID_PIN' };
-  return actual === pinClean ? { employee } : { error: 'INVALID_PIN' };
+  const wasLegacy = !employee.pinHash && typeof employee.pin === 'string';
+  if (!verifyAndMigrateEmployeePin(employee as any, pin)) return { error: 'INVALID_PIN' };
+  if (wasLegacy) db.commit();
+  return { employee };
 }
 
 export function merchantCodeMatchesForLogin(inputCode: string): { tenant: any; hash: string } | null {
