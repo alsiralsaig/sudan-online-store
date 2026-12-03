@@ -132,7 +132,12 @@ export interface Employee {
   email: string;
   phone: string;
   role: EmployeeRole;
-  pin: string; // 4-digit PIN for cashier quick unlock
+  /** Legacy plaintext field retained only for one-time lazy migration. */
+  pin?: string;
+  /** scrypt hash of the staff PIN. */
+  pinHash?: string;
+  pinVersion?: number;
+  pinUpdatedAt?: string;
   permissions: string[];
   maxDiscountPct: number;
   isActive: boolean;
