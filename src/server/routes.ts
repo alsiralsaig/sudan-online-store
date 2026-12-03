@@ -1258,7 +1258,12 @@ apiRouter.post('/employees', merchantAuthMiddleware, (req, res) => {
         reason: gate.reason,
       });
     }
-    const consumed = consumeApproval(authReq.tenantId, String(approvalId));
+    const consumed = consumeApproval(authReq.tenantId, String(approvalId), {
+      requestedById: authReq.actorId,
+      employeeName: String(name).trim(),
+      employeeRole: String(role),
+      permissions: requestedPerms,
+    });
     if (!consumed.ok) {
       return res.status(428).json({
         error: 'OWNER_APPROVAL_INVALID',
@@ -1341,7 +1346,12 @@ apiRouter.put('/employees/:id', merchantAuthMiddleware, (req, res) => {
         reason: gate.reason,
       });
     }
-    const consumed = consumeApproval(authReq.tenantId, String(approvalId));
+    const consumed = consumeApproval(authReq.tenantId, String(approvalId), {
+      requestedById: authReq.actorId,
+      employeeName: typeof name === 'string' && name.trim() ? name.trim() : emp.name,
+      employeeRole: String(nextRole),
+      permissions: nextPerms,
+    });
     if (!consumed.ok) {
       return res.status(428).json({ error: 'OWNER_APPROVAL_INVALID', message: consumed.error || 'التصريح غير صالح.', reason: gate.reason });
     }
