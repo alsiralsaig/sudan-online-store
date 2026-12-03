@@ -21,7 +21,7 @@ assert.equal(normalizeStaffPin('1111'), null, 'repeated PIN must be rejected');
 assert.equal(normalizeStaffPin('12345'), null, 'sequential PIN of any supported length must be rejected');
 assert.equal(normalizeStaffPin('12a4'), null, 'non-numeric PIN must be rejected');
 
-const legacy = { pin: '1234' };
+const legacy: { pin?: string; pinHash?: string; pinVersion?: number; pinUpdatedAt?: string } = { pin: '1234' };
 assert.equal(verifyAndMigrateEmployeePin(legacy, '1234'), true, 'legacy weak PIN must remain usable for one-time migration');
 assert.equal(legacy.pin, undefined, 'legacy plaintext PIN must be removed after migration');
 assert.ok(legacy.pinHash, 'legacy PIN should be converted to a hash');
