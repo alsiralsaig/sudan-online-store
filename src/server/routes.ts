@@ -7218,6 +7218,12 @@ apiRouter.get('/pos/sales/:saleId/slip', async (req, res) => {
     if (!idMatch) return res.status(404).json({ error: 'NO_SLIP', message: 'هذه الفاتورة بلا صورة إشعار.' });
     const media = await getMedia(idMatch[1]);
     if (!media) return res.status(404).json({ error: 'NOT_FOUND', message: 'الصورة غير موجودة.' });
+    // Never redirect a private slip to a public Blob URL. Legacy public
+    // copies are revoked by media-table housekeeping; if no private bytes
+    // remain, require a fresh upload rather than exposing the old URL.
+    if (media.private && (media.url || !media.data?.length)) {
+      return res.status(410).json({ error: 'PRIVATE_MEDIA_REUPLOAD_REQUIRED', message: 'إشعار التحويل القديم يحتاج إعادة رفع لحمايته.' });
+    }
     if (media.url) return res.redirect(302, media.url);
     res.setHeader('Content-Type', media.mime || 'image/jpeg');
     res.setHeader('Cache-Control', 'private, max-age=3600');
@@ -7271,6 +7277,12 @@ apiRouter.get('/media/:id', async (req, res) => {
      * object storage, so the database never streams a video again — and the CDN
      * answers range requests itself, which is what the mobile player needs.
      */
+    // Private media must never redirect to a public object-storage URL.
+    // If a legacy public copy was revoked, the original bytes are unavailable
+    // and the owner must upload the slip again.
+    if (media.private && (media.url || !media.data?.length)) {
+      return res.status(410).json({ error: 'PRIVATE_MEDIA_REUPLOAD_REQUIRED', message: 'هذا الملف الخاص يحتاج إعادة رفع لحمايته.' });
+    }
     if (media.url) {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       return res.redirect(302, media.url);
