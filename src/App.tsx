@@ -242,7 +242,7 @@ export default function App() {
       const digits = pin.split('').map(Number);
       const ascending = digits.length >= 4 && digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 1) % 10);
       const descending = digits.length >= 4 && digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 9) % 10);
-      return !/^\\d{4,6}$/.test(pin) || /^([0-9])\\1+$/.test(pin) || ascending || descending ||
+      return !/^\d{4,6}$/.test(pin) || /^([0-9])\1+$/.test(pin) || ascending || descending ||
         ['0000', '1234', '4321', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '123456', '654321', '1122', '1212', '2580'].includes(pin);
     });
     if (hasWeakEmployeePin) {
@@ -861,7 +861,7 @@ export default function App() {
                       value={row.pin}
                       onChange={(e) =>
                         setNewStoreEmployees((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, pin: e.target.value.replace(/\\D/g, '').slice(0, 6) } : r))
+                          prev.map((r, i) => (i === idx ? { ...r, pin: e.target.value.replace(/\D/g, '').slice(0, 6) } : r))
                         )
                       }
                       placeholder="PIN 4-6"
