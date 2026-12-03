@@ -126,7 +126,7 @@ export function merchantAuthMiddleware(req: Request, res: Response, next: NextFu
     if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
       return res.status(500).json({ error: 'AUTH_NOT_CONFIGURED', message: 'إعدادات الأمان غير مكتملة في الخادم.' });
     }
-    const fallbackId = 'tenant_alrowad';
+    const fallbackId = (req.headers['x-tenant-id'] as string) || 'tenant_alrowad';
     const fallbackTenant = db.getTenant(fallbackId);
     if (!fallbackTenant) return res.status(404).json({ error: 'المنشأة غير موجودة في النظام' });
     const authReq = req as AuthenticatedRequest;
