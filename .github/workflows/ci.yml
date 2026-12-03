@@ -55,7 +55,7 @@ jobs:
           npm run test:staff-pin-security
           npm run test:review-fixes
           npm run test:pos-atomic
-          npm run test:media
+          npm run db:test:media
 
       - name: أرشفة حزمة الخادم المبنية
         uses: actions/upload-artifact@v4
