@@ -6970,6 +6970,21 @@ function cacheGet(id) {
   mediaCache.set(id, hit);
   return hit;
 }
+function cacheDrop(id) {
+  const existing = mediaCache.get(id);
+  if (existing) {
+    mediaCacheBytes -= existing.data.length;
+    mediaCache.delete(id);
+  }
+  cacheBytesDrop(id);
+}
+function cacheBytesDrop(id) {
+  const streamed = streamCache.get(id);
+  if (streamed) {
+    streamCacheBytes -= streamed.length;
+    streamCache.delete(id);
+  }
+}
 function cachePut(id, value) {
   if (value.data.length > MEDIA_CACHE_MAX_ITEM) return;
   const existing = mediaCache.get(id);
@@ -7074,6 +7089,7 @@ function buildMediaResponse(data, mime, rangeHeader) {
 async function deleteMedia(id) {
   await ensureMediaTable();
   const { rowCount } = await query(`DELETE FROM ${TABLE} WHERE id = $1`, [id]);
+  cacheDrop(id);
   return (rowCount ?? 0) > 0;
 }
 var HttpError = class extends Error {
