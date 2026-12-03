@@ -20,20 +20,23 @@ export function normalizeStaffPin(value: unknown): string | null {
   if (typeof value !== 'string' || !/^\d{4,6}$/.test(value)) return null;
   if (/^(\d)\1+$/.test(value)) return null;
   if (['0000', '1234', '4321', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '123456', '654321', '1122', '1212', '2580'].includes(value)) return null;
-  if (value.length === 4 && (value === '0123' || value === '2345' || value === '3456' || value === '4567' || value === '5678' || value === '6789' || value === '9876' || value === '8765' || value === '7654' || value === '6543' || value === '5432' || value === '3210')) return null;
+  if (value.length === 4 && ['0123', '2345', '3456', '4567', '5678', '6789', '9876', '8765', '7654', '6543', '5432', '3210'].includes(value)) return null;
   return value;
+}
+
+function deriveHash(pin: string): string {
+  const salt = randomBytes(16);
+  const derived = scryptSync(pin, salt, KEY_LENGTH, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: 64 * 1024 * 1024 });
+  return 'scrypt$' + SCRYPT_N + '$' + SCRYPT_R + '$' + SCRYPT_P + '$' + salt.toString('base64url') + '$' + derived.toString('base64url');
 }
 
 export function createStaffPinHash(value: unknown): string | null {
   const pin = normalizeStaffPin(value);
-  if (!pin) return null;
-  const salt = randomBytes(16);
-  const derived = scryptSync(pin, salt, KEY_LENGTH, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: 64 * 1024 * 1024 });
-  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('base64url')}$${derived.toString('base64url')}`;
+  return pin ? deriveHash(pin) : null;
 }
 
 export function verifyStaffPinHash(value: unknown, encoded: unknown): boolean {
-  const pin = normalizeStaffPin(value);
+  const pin = typeof value === 'string' && /^\d{4,6}$/.test(value) ? value : null;
   if (!pin || typeof encoded !== 'string' || encoded.length > 512) return false;
   const parts = encoded.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
@@ -68,12 +71,16 @@ function safeLegacyEqual(input: string, stored: string): boolean {
 
 /** Verifies a modern hash or lazily migrates a legacy plaintext PIN after success. */
 export function verifyAndMigrateEmployeePin(employee: PinEmployee, value: unknown): boolean {
-  const pin = normalizeStaffPin(value);
+  const pin = typeof value === 'string' && /^\d{4,6}$/.test(value) ? value : null;
   if (!pin) return false;
   if (employee.pinHash) return verifyStaffPinHash(pin, employee.pinHash);
   const legacy = typeof employee.pin === 'string' ? employee.pin : '';
   if (!/^\d{4,6}$/.test(legacy) || !safeLegacyEqual(pin, legacy)) return false;
-  const salt = randomBytes(16);\n  const derived = scryptSync(pin, salt, KEY_LENGTH, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: 64 * 1024 * 1024 });\n  employee.pinHash = `scrypt\\u0024${SCRYPT_N}\\u0024${SCRYPT_R}\\u0024${SCRYPT_P}\\u0024${salt.toString('base64url')}\\u0024${derived.toString('base64url')}`;\n  employee.pinVersion = 1;\n  employee.pinUpdatedAt = new Date().toISOString();\n  delete employee.pin;\n  return true;
+  employee.pinHash = deriveHash(pin);
+  employee.pinVersion = 1;
+  employee.pinUpdatedAt = new Date().toISOString();
+  delete employee.pin;
+  return true;
 }
 
 const localAttempts = new Map<string, { count: number; windowStartedAt: number; lockedUntil: number }>();
@@ -81,18 +88,15 @@ let tableReady: Promise<void> | null = null;
 let localCalls = 0;
 
 function attemptKey(tenantId: string, employeeId: string): string {
-  return createHash('sha256').update(`sanad-staff-pin-v1:${tenantId}:${employeeId}`, 'utf8').digest('hex');
+  return createHash('sha256').update('sanad-staff-pin-v1:' + tenantId + ':' + employeeId, 'utf8').digest('hex');
 }
 
 async function ensureAttemptTable(): Promise<void> {
   if (!tableReady) {
-    tableReady = query(`CREATE TABLE IF NOT EXISTS sanad_staff_pin_attempts (
-      attempt_key text PRIMARY KEY,
-      failures integer NOT NULL DEFAULT 0,
-      window_started_at bigint NOT NULL,
-      locked_until bigint NOT NULL DEFAULT 0,
-      updated_at bigint NOT NULL
-    )`).then(() => undefined).catch((err) => {
+    tableReady = query('CREATE TABLE IF NOT EXISTS sanad_staff_pin_attempts (' +
+      'attempt_key text PRIMARY KEY, failures integer NOT NULL DEFAULT 0, ' +
+      'window_started_at bigint NOT NULL, locked_until bigint NOT NULL DEFAULT 0, updated_at bigint NOT NULL)'
+    ).then(() => undefined).catch((err) => {
       tableReady = null;
       throw err;
     });
@@ -100,7 +104,7 @@ async function ensureAttemptTable(): Promise<void> {
   await tableReady;
 }
 
-/** Atomic cross-instance attempt gate. Five bad-or-pending attempts trigger a 15-minute lock. */
+/** Atomic cross-instance attempt gate. Five attempts trigger a 15-minute lock. */
 export async function consumeStaffPinAttempt(tenantId: string, employeeId: string): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   const now = Date.now();
   const key = attemptKey(tenantId, employeeId);
@@ -121,28 +125,17 @@ export async function consumeStaffPinAttempt(tenantId: string, employeeId: strin
   }
 
   await ensureAttemptTable();
-  const { rows } = await query(`INSERT INTO sanad_staff_pin_attempts
-      (attempt_key, failures, window_started_at, locked_until, updated_at)
-    VALUES ($1, 1, $2, 0, $2)
-    ON CONFLICT (attempt_key) DO UPDATE SET
-      failures = CASE
-        WHEN sanad_staff_pin_attempts.locked_until > EXCLUDED.updated_at THEN sanad_staff_pin_attempts.failures
-        WHEN sanad_staff_pin_attempts.window_started_at <= EXCLUDED.updated_at - $3 THEN 1
-        ELSE sanad_staff_pin_attempts.failures + 1
-      END,
-      window_started_at = CASE
-        WHEN sanad_staff_pin_attempts.locked_until > EXCLUDED.updated_at THEN sanad_staff_pin_attempts.window_started_at
-        WHEN sanad_staff_pin_attempts.window_started_at <= EXCLUDED.updated_at - $3 THEN EXCLUDED.updated_at
-        ELSE sanad_staff_pin_attempts.window_started_at
-      END,
-      locked_until = CASE
-        WHEN sanad_staff_pin_attempts.locked_until > EXCLUDED.updated_at THEN sanad_staff_pin_attempts.locked_until
-        WHEN sanad_staff_pin_attempts.window_started_at <= EXCLUDED.updated_at - $3 THEN 0
-        WHEN sanad_staff_pin_attempts.failures + 1 >= $4 THEN EXCLUDED.updated_at + $5
-        ELSE 0
-      END,
-      updated_at = EXCLUDED.updated_at
-    RETURNING failures, locked_until`, [key, now, WINDOW_MS, MAX_ATTEMPTS, LOCK_MS]);
+  const sql = 'INSERT INTO sanad_staff_pin_attempts (attempt_key, failures, window_started_at, locked_until, updated_at) ' +
+    'VALUES ($1, 1, $2, 0, $2) ON CONFLICT (attempt_key) DO UPDATE SET ' +
+    'failures = CASE WHEN sanad_staff_pin_attempts.locked_until > EXCLUDED.updated_at THEN sanad_staff_pin_attempts.failures ' +
+    'WHEN sanad_staff_pin_attempts.window_started_at <= EXCLUDED.updated_at - $3 THEN 1 ELSE sanad_staff_pin_attempts.failures + 1 END, ' +
+    'window_started_at = CASE WHEN sanad_staff_pin_attempts.locked_until > EXCLUDED.updated_at THEN sanad_staff_pin_attempts.window_started_at ' +
+    'WHEN sanad_staff_pin_attempts.window_started_at <= EXCLUDED.updated_at - $3 THEN EXCLUDED.updated_at ELSE sanad_staff_pin_attempts.window_started_at END, ' +
+    'locked_until = CASE WHEN sanad_staff_pin_attempts.locked_until > EXCLUDED.updated_at THEN sanad_staff_pin_attempts.locked_until ' +
+    'WHEN sanad_staff_pin_attempts.window_started_at <= EXCLUDED.updated_at - $3 THEN 0 ' +
+    'WHEN sanad_staff_pin_attempts.failures + 1 >= $4 THEN EXCLUDED.updated_at + $5 ELSE 0 END, ' +
+    'updated_at = EXCLUDED.updated_at RETURNING failures, locked_until';
+  const { rows } = await query(sql, [key, now, WINDOW_MS, MAX_ATTEMPTS, LOCK_MS]);
   const lockedUntil = Number(rows[0]?.locked_until || 0);
   if (lockedUntil > now) return { allowed: false, retryAfterSeconds: Math.ceil((lockedUntil - now) / 1000) };
   return { allowed: true, retryAfterSeconds: 0 };
