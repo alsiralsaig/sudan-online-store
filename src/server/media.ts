@@ -165,10 +165,10 @@ export async function saveMedia(input: SaveMediaInput): Promise<SavedMedia> {
 
   const id = newId(kind === 'video' ? 'vid' : 'img');
 
-  // Files go to object storage; only the URL is written to the database.
-  // If the upload fails we keep the old behaviour rather than losing the file.
+  // Private payment slips must never be stored behind a public Blob URL.
+  // Keep them byte-backed in the database so the authenticated API remains the only read path.
   let blobUrl: string | null = null;
-  if (blobEnabled()) {
+  if (blobEnabled() && input.private !== true) {
     try {
       blobUrl = await putMedia(id, Buffer.from(base64, 'base64'), mime, kind);
     } catch (err) {
