@@ -91,6 +91,7 @@ import {
   destroyStaffSession,
 } from './auth.ts';
 import { adminRevision, newMerchantCode, merchantCodeHash, validSigningSecret, verifySession } from './securitySessions.ts';
+import { setEmployeeStaffPin, verifyAndMigrateEmployeePin, consumeStaffPinAttempt, clearStaffPinAttempts } from './staffPinSecurity.ts';
 import crypto from 'node:crypto';
 
 export const apiRouter = Router();
@@ -523,15 +524,35 @@ apiRouter.get('/auth/staff/me', merchantAuthMiddleware, (req, res) => {
   });
 });
 
-apiRouter.post('/auth/staff/login', merchantAuthMiddleware, (req, res) => {
+apiRouter.post('/auth/staff/login', merchantAuthMiddleware, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const { employeeId, pin } = req.body || {};
-  const result = staffPinMatches(authReq.tenantId, String(employeeId || ''), pin);
+  const targetEmployeeId = String(employeeId || '');
+  const employee = (db.getSchema().employees || []).find((e) => e.id === targetEmployeeId && e.tenantId === authReq.tenantId && e.isActive !== false);
+  if (!employee) return res.status(404).json({ error: 'EMPLOYEE_NOT_FOUND', message: 'الموظف غير موجود في هذا المتجر.' });
+  let attempt: { allowed: boolean; retryAfterSeconds: number };
+  try {
+    attempt = await consumeStaffPinAttempt(authReq.tenantId, targetEmployeeId);
+  } catch (error) {
+    console.error('[AUTH] Staff PIN limiter unavailable:', error);
+    return res.status(503).json({ error: 'PIN_CHECK_UNAVAILABLE', message: 'تعذّر التحقق حالياً — حاول لاحقاً.' });
+  }
+  if (!attempt.allowed) {
+    res.setHeader('Retry-After', String(attempt.retryAfterSeconds));
+    return res.status(429).json({ error: 'PIN_TEMPORARILY_LOCKED', retryAfterSeconds: attempt.retryAfterSeconds, message: 'محاولات كثيرة غير صحيحة. انتظر قليلاً ثم حاول مجدداً.' });
+  }
+  const result = staffPinMatches(authReq.tenantId, targetEmployeeId, pin);
   if (result.error === 'EMPLOYEE_NOT_FOUND') {
     return res.status(404).json({ error: 'EMPLOYEE_NOT_FOUND', message: 'الموظف غير موجود في هذا المتجر.' });
   }
   if (result.error === 'INVALID_PIN') {
     return res.status(401).json({ error: 'INVALID_PIN', message: 'الرمز السري غير صحيح — جرّب مرة أخرى أو راجع المالك.' });
+  }
+  try {
+    await clearStaffPinAttempts(authReq.tenantId, targetEmployeeId);
+  } catch (error) {
+    console.error('[AUTH] Failed to clear Staff PIN attempts:', error);
+    return res.status(503).json({ error: 'PIN_CHECK_UNAVAILABLE', message: 'تعذّر إكمال الدخول حالياً — حاول لاحقاً.' });
   }
   const tenant = db.getTenant(authReq.tenantId);
   const revision = String((tenant as any)?.merchantCodeHash || '');
@@ -1146,17 +1167,35 @@ apiRouter.post('/employees/approvals', merchantAuthMiddleware, (req, res) => {
 });
 
 /** موافقة المالك — تحتاج رمز المالك السري */
-apiRouter.post('/employees/approvals/:id/approve', merchantAuthMiddleware, requireOwnerActor, (req, res) => {
+apiRouter.post('/employees/approvals/:id/approve', merchantAuthMiddleware, requireOwnerActor, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
-  const pin = String(req.body?.ownerPin || '').replace(/\D/g, '');
+  const pin = typeof req.body?.ownerPin === 'string' ? req.body.ownerPin : '';
   const owner = (req as any).ownerEmployee || resolveOwnerEmployee(authReq.tenantId, authReq.actorId);
-  const ownerPin = String((owner as any)?.pin || '');
-  if (!ownerPin) {
+  if (!owner || (!(owner as any).pinHash && !String((owner as any).pin || ''))) {
     return res.status(409).json({ error: 'OWNER_PIN_NOT_SET', message: 'لم يُضبط رمز سري لمالك المتجر بعد — اضبطه من تبويب الموظفين.' });
   }
-  if (!pin || pin !== ownerPin) {
+  let attempt: { allowed: boolean; retryAfterSeconds: number };
+  try {
+    attempt = await consumeStaffPinAttempt(authReq.tenantId, owner.id);
+  } catch (error) {
+    console.error('[AUTH] Owner PIN limiter unavailable:', error);
+    return res.status(503).json({ error: 'PIN_CHECK_UNAVAILABLE', message: 'تعذّر التحقق حالياً — حاول لاحقاً.' });
+  }
+  if (!attempt.allowed) {
+    res.setHeader('Retry-After', String(attempt.retryAfterSeconds));
+    return res.status(429).json({ error: 'PIN_TEMPORARILY_LOCKED', retryAfterSeconds: attempt.retryAfterSeconds, message: 'محاولات كثيرة غير صحيحة. انتظر قليلاً ثم حاول مجدداً.' });
+  }
+  const wasLegacy = !(owner as any).pinHash && typeof (owner as any).pin === 'string';
+  if (!verifyAndMigrateEmployeePin(owner as any, pin)) {
     return res.status(401).json({ error: 'OWNER_PIN_INVALID', message: 'الرمز السري غير صحيح — التصريح يحتاج رمز مالك المتجر.' });
   }
+  try {
+    await clearStaffPinAttempts(authReq.tenantId, owner.id);
+  } catch (error) {
+    console.error('[AUTH] Failed to clear owner PIN attempts:', error);
+    return res.status(503).json({ error: 'PIN_CHECK_UNAVAILABLE', message: 'تعذّر إكمال العملية حالياً — حاول لاحقاً.' });
+  }
+  if (wasLegacy) db.commit();
   const record = approveEmployeeRequest(authReq.tenantId, String(req.params.id), authReq.actorName);
   if (!record) {
     return res.status(404).json({ error: 'APPROVAL_NOT_FOUND', message: 'الطلب غير موجود أو انتهت صلاحيته.' });
@@ -1226,7 +1265,6 @@ apiRouter.post('/employees', merchantAuthMiddleware, (req, res) => {
     }
   }
 
-  const pinClean = String(pin || '').replace(/\D/g, '').slice(0, 6);
   const newEmployee = {
     id: newId('emp'),
     tenantId: authReq.tenantId,
@@ -1235,7 +1273,6 @@ apiRouter.post('/employees', merchantAuthMiddleware, (req, res) => {
     email: email || '',
     phone: phone || '',
     role,
-    pin: pinClean.length >= 4 ? pinClean : '0000',
     permissions: Array.isArray(permissions) && permissions.length
       ? permissions.map(String)
       : role === 'owner'
@@ -1246,6 +1283,9 @@ apiRouter.post('/employees', merchantAuthMiddleware, (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
+  if (!setEmployeeStaffPin(newEmployee, typeof pin === 'string' ? pin : '')) {
+    return res.status(400).json({ error: 'INVALID_OR_WEAK_PIN', message: 'أدخل رمزاً من 4 إلى 6 أرقام، وتجنب الرموز السهلة أو المتوقعة.' });
+  }
   db.getSchema().employees.push(newEmployee);
   db.commit();
 
@@ -1259,7 +1299,8 @@ apiRouter.post('/employees', merchantAuthMiddleware, (req, res) => {
     details: `إضافة موظف جديد: ${name} بدقة دور: ${role}`,
   });
 
-  res.json({ success: true, employee: newEmployee });
+  const { pin: _pin, pinHash: _pinHash, ...safeNewEmployee } = newEmployee as any;
+  res.json({ success: true, employee: safeNewEmployee });
 });
 
 apiRouter.put('/employees/:id', merchantAuthMiddleware, (req, res) => {
@@ -1301,9 +1342,10 @@ apiRouter.put('/employees/:id', merchantAuthMiddleware, (req, res) => {
   if (maxDiscountPct !== undefined) emp.maxDiscountPct = Number(maxDiscountPct) || 0;
   if (typeof isActive === 'boolean') emp.isActive = isActive;
   if (Array.isArray(permissions)) emp.permissions = permissions.map(String);
-  if (typeof pin === 'string') {
-    const pinClean = pin.replace(/\D/g, '').slice(0, 6);
-    if (pinClean.length >= 4) emp.pin = pinClean;
+  if (typeof pin === 'string' && pin.trim()) {
+    if (!setEmployeeStaffPin(emp as any, pin)) {
+      return res.status(400).json({ error: 'INVALID_OR_WEAK_PIN', message: 'أدخل رمزاً من 4 إلى 6 أرقام، وتجنب الرموز السهلة أو المتوقعة.' });
+    }
   }
   db.commit();
   db.logAudit({
@@ -1315,7 +1357,8 @@ apiRouter.put('/employees/:id', merchantAuthMiddleware, (req, res) => {
     entityId: emp.id,
     details: `تعديل بيانات الموظف: ${emp.name}`,
   });
-  res.json({ success: true, employee: emp });
+  const { pin: _pin, pinHash: _pinHash, ...safeUpdatedEmployee } = emp as any;
+  res.json({ success: true, employee: safeUpdatedEmployee });
 });
 
 apiRouter.delete('/employees/:id', merchantAuthMiddleware, (req, res) => {
@@ -7970,7 +8013,6 @@ function ensureOwnerEmployee(tenantId: string, ownerName: string, phone: string)
     name: ownerName,
     phone,
     role: 'owner',
-    pin: '1234',
     permissions: ['all'],
     maxDiscountPct: 50,
     isActive: true,
