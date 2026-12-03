@@ -165,21 +165,17 @@ export function merchantAuthMiddleware(req: Request, res: Response, next: NextFu
   if (staffToken) {
     const staffClaims = verifySession(staffToken, secret, 'staff');
     if (!staffClaims || staffClaims.tenantId !== tenant.id) {
-      /*
-       * رمز موظف قديم/لا يخص هذا المتجر لا يعني أن التاجر خارج حسابه.
-       * قبل: كان كل طلب يُرفض برسالة «جلسة الموظف غير صالحة» فيبدو التطبيق
-       * معطلاً بعد تسجيل دخول ناجح. الآن: نتجاهله ونكمل بجلسة المتجر
-       * (ونمسحه من الجهاز في الواجهة عند رؤية staffSession=false).
-       */
-      authReq.actorId = `emp_owner_${tenant.id}`;
-      authReq.actorName = tenant.ownerName || tenant.tradeName || 'مالك المتجر';
-      authReq.actorRole = 'owner';
-      authReq.authRole = 'merchant';
-      (req as any).merchantClaims = claims;
-      return next();
+      // A present but invalid staff cookie must never silently fall back to
+      // the merchant owner identity. Clear it and require a fresh request/login.
+      clearCookie(res, 'sanad_staff_token');
+      return res.status(401).json({
+        error: 'STAFF_SESSION_INVALID',
+        message: 'انتهت جلسة الموظف أو لم تعد صالحة لهذا المتجر. حدّث الصفحة وسجّل الدخول مجدداً.',
+      });
     }
     const staffEmployee = (db.getSchema().employees || []).find((e) => e.id === staffClaims.employeeId && e.tenantId === tenant.id);
     if (!staffEmployee || staffEmployee.isActive === false) {
+      clearCookie(res, 'sanad_staff_token');
       return res.status(403).json({ error: 'STAFF_REVOKED', message: 'هذا الموظف غير مفعّل — راجع مالك المتجر.' });
     }
     authReq.actorId = staffEmployee.id;
