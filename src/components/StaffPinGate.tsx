@@ -10,12 +10,13 @@ import { KeyRound, LogIn, ShieldCheck, Delete, UserRound } from 'lucide-react';
  * أن ينتحل دور «المالك» أو يغيّر صلاحيات من جهاز الكاشير. المالك أيضاً يدخل
  * برمزه — وهو من يصدر رموز الموظفين من تبويب الموظفين.
  */
-export function StaffPinGate({ onSuccess }: { onSuccess: (employee: { id: string; name: string; role: string }) => void }) {
+export function StaffPinGate({ onSuccess }: { onSuccess: (employee: { id: string; name: string; role: string }, opts?: { mustChangePin?: boolean }) => void }) {
   const [employees, setEmployees] = useState<{ id: string; name: string; role: string }[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -42,7 +43,12 @@ export function StaffPinGate({ onSuccess }: { onSuccess: (employee: { id: string
     setErr('');
     try {
       const r: any = await api.staffLogin(selectedId, pin);
-      onSuccess(r.employee || { id: selectedId, name: selected?.name || '', role: selected?.role || 'cashier' });
+      // الرمز القديم الضعيف: نُعلن للموظف قبل فتح الواجهة أنه يجب تغييره،
+      // ويُمنع من إعادة استخدامه بعد ذلك على مستوى الخادم.
+      if (r.mustChangePin) {
+        setNotice('رمزك السري ضعيف (قديم) — تم الدخول به مرة واحدة فقط. اطلب من مالك المتجر ضبط رمز جديد الآن، ولن يُقبل هذا الرمز بعد اليوم.');
+      }
+      onSuccess(r.employee || { id: selectedId, name: selected?.name || '', role: selected?.role || 'cashier' }, { mustChangePin: !!r.mustChangePin });
     } catch (error: any) {
       setErr(error.message || 'الرمز السري غير صحيح.');
       setPin('');
@@ -69,6 +75,12 @@ export function StaffPinGate({ onSuccess }: { onSuccess: (employee: { id: string
             <p className="text-[12px] text-slate-500">اختر اسمك وأدخل رمزك السري الخاص — كل موظف يرى ما تسمح به صلاحياته فقط.</p>
           </div>
         </div>
+
+        {notice ? (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] font-bold text-amber-900">
+            {notice}
+          </div>
+        ) : null}
 
         {loading ? (
           <p className="text-center text-sm text-slate-500 py-6">جارٍ تحميل الموظفين…</p>

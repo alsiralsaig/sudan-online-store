@@ -63,6 +63,8 @@ export function setEmployeeStaffPin(employee: PinEmployee, value: unknown): bool
   employee.pinVersion = 1;
   employee.pinUpdatedAt = new Date().toISOString();
   delete employee.pin;
+  // رمز جديد قوي ⇒ ينتهي منع الدخول الذي فُرض بعد استخدام رمز ضعيف قديم.
+  delete (employee as any).pinWasUsedOnce;
   return true;
 }
 
@@ -86,12 +88,50 @@ export function verifyAndMigrateEmployeePin(employee: PinEmployee, value: unknow
   return true;
 }
 
+/**
+ * يمسح كل محاولات موظف في متجر بغض النظر عن نطاق الجهاز.
+ * المفتاح يُبنى الآن كالتالي: `tenant:employee:scope-hash` مع بادئة يمكن
+ * البحث بها (LIKE)، فيمكن للإدارة فكّ قفل الموظف دون معرفة جهازه.
+ */
+export async function clearAllStaffPinAttempts(tenantId: string, employeeId: string): Promise<void> {
+  const prefix = attemptPrefix(tenantId, employeeId);
+  if (!isDbEnabled()) {
+    for (const key of Array.from(localAttempts.keys())) {
+      if (key.startsWith(prefix)) localAttempts.delete(key);
+    }
+    return;
+  }
+  await ensureAttemptTable();
+  await query('DELETE FROM sanad_staff_pin_attempts WHERE attempt_key LIKE $1', [prefix + '%']);
+}
+
 const localAttempts = new Map<string, { count: number; windowStartedAt: number; lockedUntil: number }>();
 let tableReady: Promise<void> | null = null;
 let localCalls = 0;
 
-function attemptKey(tenantId: string, employeeId: string): string {
-  return createHash('sha256').update('sanad-staff-pin-v1:' + tenantId + ':' + employeeId, 'utf8').digest('hex');
+/**
+ * بادئة قابلة للبحث: بصمة المتجر والموظف فقط (لا تُسرّب المعرّفات كما هي).
+ * يليها نطاق الجهاز، فيمكن للإدارة حذف كل نطاقات موظف واحد بـLIKE prefix%.
+ */
+function attemptPrefix(tenantId: string, employeeId: string): string {
+  return createHash('sha256')
+    .update('sanad-staff-pin-v1:' + tenantId + ':' + employeeId, 'utf8')
+    .digest('hex')
+    .slice(0, 32) + ':';
+}
+
+function attemptKey(tenantId: string, employeeId: string, scope = ''): string {
+  return attemptPrefix(tenantId, employeeId) + createHash('sha256')
+    .update(String(scope || 'default'), 'utf8')
+    .digest('hex')
+    .slice(0, 16);
+}
+
+/** بصمة الجهاز (IP) — تُستخدم لتقليل تعطيل زملاء العمل عن طريق تعبئة العدّاد. */
+export function pinAttemptScope(ip: string | undefined | null): string {
+  const raw = String(ip || '').trim();
+  if (!raw) return 'unknown';
+  return createHash('sha256').update('sanad-staff-ip:' + raw, 'utf8').digest('hex').slice(0, 16);
 }
 
 async function ensureAttemptTable(): Promise<void> {
@@ -108,14 +148,34 @@ async function ensureAttemptTable(): Promise<void> {
 }
 
 /** Atomic cross-instance attempt gate. Five attempts trigger a 15-minute lock. */
-export async function consumeStaffPinAttempt(tenantId: string, employeeId: string): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+/**
+ * يتحقق من قفل المحاولات **بلا استهلاك** محاولة.
+ * يُستدعى قبل التحقق: المحاولة الصحيحة لا تُحسب، والخطأ وحده يستهلك العدّاد
+ * (سابقاً كان كل طلب — حتى الناجح — يستهلك محاولة).
+ */
+export async function peekStaffPinLock(tenantId: string, employeeId: string, scope = ''): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   const now = Date.now();
-  const key = attemptKey(tenantId, employeeId);
+  const key = attemptKey(tenantId, employeeId, scope);
   if (!isDbEnabled()) {
     const current = localAttempts.get(key);
     if (current?.lockedUntil && current.lockedUntil > now) {
       return { allowed: false, retryAfterSeconds: Math.ceil((current.lockedUntil - now) / 1000) };
     }
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  await ensureAttemptTable();
+  const { rows } = await query('SELECT locked_until FROM sanad_staff_pin_attempts WHERE attempt_key = $1', [key]);
+  const lockedUntil = Number(rows[0]?.locked_until || 0);
+  if (lockedUntil > now) return { allowed: false, retryAfterSeconds: Math.ceil((lockedUntil - now) / 1000) };
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+/** يسجّل محاولة فاشلة (بعد رمز خاطئ) ويُرجع إن كان الحساب قد أُقفل الآن. */
+export async function registerStaffPinFailure(tenantId: string, employeeId: string, scope = ''): Promise<{ locked: boolean; retryAfterSeconds: number }> {
+  const now = Date.now();
+  const key = attemptKey(tenantId, employeeId, scope);
+  if (!isDbEnabled()) {
+    const current = localAttempts.get(key);
     const state = !current || now - current.windowStartedAt >= WINDOW_MS
       ? { count: 0, windowStartedAt: now, lockedUntil: 0 }
       : current;
@@ -123,8 +183,8 @@ export async function consumeStaffPinAttempt(tenantId: string, employeeId: strin
     if (state.count >= MAX_ATTEMPTS) state.lockedUntil = now + LOCK_MS;
     localAttempts.set(key, state);
     return state.lockedUntil > now
-      ? { allowed: false, retryAfterSeconds: Math.ceil((state.lockedUntil - now) / 1000) }
-      : { allowed: true, retryAfterSeconds: 0 };
+      ? { locked: true, retryAfterSeconds: Math.ceil((state.lockedUntil - now) / 1000) }
+      : { locked: false, retryAfterSeconds: 0 };
   }
 
   await ensureAttemptTable();
@@ -140,12 +200,22 @@ export async function consumeStaffPinAttempt(tenantId: string, employeeId: strin
     'updated_at = EXCLUDED.updated_at RETURNING failures, locked_until';
   const { rows } = await query(sql, [key, now, WINDOW_MS, MAX_ATTEMPTS, LOCK_MS]);
   const lockedUntil = Number(rows[0]?.locked_until || 0);
-  if (lockedUntil > now) return { allowed: false, retryAfterSeconds: Math.ceil((lockedUntil - now) / 1000) };
-  return { allowed: true, retryAfterSeconds: 0 };
+  if (lockedUntil > now) return { locked: true, retryAfterSeconds: Math.ceil((lockedUntil - now) / 1000) };
+  return { locked: false, retryAfterSeconds: 0 };
 }
 
-export async function clearStaffPinAttempts(tenantId: string, employeeId: string): Promise<void> {
-  const key = attemptKey(tenantId, employeeId);
+/** توافق خلفي: استهلاك محاولة (يُستخدم فقط عند تسجيل فشل). */
+export async function consumeStaffPinAttempt(tenantId: string, employeeId: string, scope = ''): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  const lock = await peekStaffPinLock(tenantId, employeeId, scope);
+  if (!lock.allowed) return lock;
+  const failure = await registerStaffPinFailure(tenantId, employeeId, scope);
+  return failure.locked
+    ? { allowed: false, retryAfterSeconds: failure.retryAfterSeconds }
+    : { allowed: true, retryAfterSeconds: 0 };
+}
+
+export async function clearStaffPinAttempts(tenantId: string, employeeId: string, scope = ''): Promise<void> {
+  const key = attemptKey(tenantId, employeeId, scope);
   if (!isDbEnabled()) {
     localAttempts.delete(key);
     return;

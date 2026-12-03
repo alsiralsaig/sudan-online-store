@@ -387,7 +387,11 @@ var init_alerts = __esm({
 });
 
 // src/server/storage.ts
-import { put } from "@vercel/blob";
+import { del, put } from "@vercel/blob";
+async function revokePublicMediaUrl(url) {
+  if (!blobEnabled()) throw new Error("BLOB_READ_WRITE_TOKEN is not configured");
+  await del(url);
+}
 function blobEnabled() {
   return !!process.env.BLOB_READ_WRITE_TOKEN;
 }
@@ -1534,7 +1538,11 @@ var INITIAL_EMPLOYEES = [
     email: "ahmed@alrowad.sd",
     phone: "0912000001",
     role: "owner",
-    pin: "1234",
+    // Keep the legacy column in the inferred Postgres schema so migrations can write NULL and erase old plaintext values.
+    pin: void 0,
+    // يُنشئ العمود في القاعدة: علم «استُخدم الرمز الضعيف مرة واحدة» يجب أن يُحفظ،
+    // وإلا عاد الرمز الضعيف صالحاً بعد كل إعادة تحميل للسجل.
+    pinWasUsedOnce: false,
     permissions: ["all"],
     maxDiscountPct: 50,
     isActive: true,
@@ -1548,7 +1556,6 @@ var INITIAL_EMPLOYEES = [
     email: "osman@alrowad.sd",
     phone: "0912000002",
     role: "branch_manager",
-    pin: "4321",
     permissions: ["pos:view", "pos:sell", "inventory:view", "inventory:transfer", "shifts:review", "reports:view"],
     maxDiscountPct: 20,
     isActive: true,
@@ -1562,7 +1569,6 @@ var INITIAL_EMPLOYEES = [
     email: "mohamed@alrowad.sd",
     phone: "0912000003",
     role: "cashier",
-    pin: "0000",
     permissions: ["pos:view", "pos:sell", "shifts:manage"],
     maxDiscountPct: 10,
     isActive: true,
@@ -1575,7 +1581,6 @@ var INITIAL_EMPLOYEES = [
     email: "ibrahim@alrowad.sd",
     phone: "0912000004",
     role: "inventory_officer",
-    pin: "5555",
     permissions: ["inventory:view", "inventory:edit", "inventory:transfer", "purchases:manage"],
     maxDiscountPct: 0,
     isActive: true,
@@ -1588,7 +1593,6 @@ var INITIAL_EMPLOYEES = [
     email: "sara@alrowad.sd",
     phone: "0912000005",
     role: "accountant",
-    pin: "7777",
     permissions: ["reports:view", "expenses:manage", "purchases:view", "accounting:view"],
     maxDiscountPct: 0,
     isActive: true,
@@ -6747,6 +6751,33 @@ function base64Bytes(b64) {
   return Math.floor(b64.length * 3 / 4) - padding;
 }
 var ready = null;
+var legacyPrivateBlobCleanup = null;
+async function revokeLegacyPrivateBlobUrls() {
+  if (legacyPrivateBlobCleanup) return legacyPrivateBlobCleanup;
+  legacyPrivateBlobCleanup = (async () => {
+    const { rows } = await query(
+      `SELECT id, url FROM ${TABLE} WHERE is_private = true AND url IS NOT NULL`
+    );
+    for (const row of rows) {
+      const id = String(row.id || "");
+      const url = String(row.url || "");
+      if (!id || !url) continue;
+      try {
+        await revokePublicMediaUrl(url);
+        await query(
+          `UPDATE ${TABLE} SET url = NULL, data = '' WHERE id = $1 AND is_private = true AND url = $2`,
+          [id, url]
+        );
+        console.info("[media] revoked legacy public URL for private media:", id);
+      } catch (error) {
+        console.error("[media] failed to revoke legacy private Blob URL:", id, error);
+      }
+    }
+  })().finally(() => {
+    legacyPrivateBlobCleanup = null;
+  });
+  return legacyPrivateBlobCleanup;
+}
 function ensureMediaTable() {
   if (!ready) {
     ready = transaction(async (client) => {
@@ -6782,7 +6813,9 @@ function ensureMediaTable() {
       throw err;
     });
   }
-  return ready;
+  return ready.then(async () => {
+    await revokeLegacyPrivateBlobUrls();
+  });
 }
 function mediaRowFor(base64, blobUrl) {
   return blobUrl ? { data: "", url: blobUrl } : { data: base64, url: null };
@@ -6826,7 +6859,7 @@ async function saveMedia(input) {
   }
   const id = newId(kind === "video" ? "vid" : "img");
   let blobUrl = null;
-  if (blobEnabled()) {
+  if (blobEnabled() && input.private !== true) {
     try {
       blobUrl = await putMedia(id, Buffer.from(base64, "base64"), mime, kind);
     } catch (err) {
@@ -6937,6 +6970,21 @@ function cacheGet(id) {
   mediaCache.set(id, hit);
   return hit;
 }
+function cacheDrop(id) {
+  const existing = mediaCache.get(id);
+  if (existing) {
+    mediaCacheBytes -= existing.data.length;
+    mediaCache.delete(id);
+  }
+  cacheBytesDrop(id);
+}
+function cacheBytesDrop(id) {
+  const streamed = streamCache.get(id);
+  if (streamed) {
+    streamCacheBytes -= streamed.length;
+    streamCache.delete(id);
+  }
+}
 function cachePut(id, value) {
   if (value.data.length > MEDIA_CACHE_MAX_ITEM) return;
   const existing = mediaCache.get(id);
@@ -7041,6 +7089,7 @@ function buildMediaResponse(data, mime, rangeHeader) {
 async function deleteMedia(id) {
   await ensureMediaTable();
   const { rowCount } = await query(`DELETE FROM ${TABLE} WHERE id = $1`, [id]);
+  cacheDrop(id);
   return (rowCount ?? 0) > 0;
 }
 var HttpError = class extends Error {
@@ -7059,13 +7108,28 @@ init_alerts();
 // src/server/backup.ts
 init_pg();
 init_storage();
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { put as put2, list, del } from "@vercel/blob";
+import { put as put2, list, del as del2 } from "@vercel/blob";
 var MAX_BACKUP_BYTES = 32 * 1024 * 1024;
 var KEEP_BACKUPS = 7;
+var BACKUP_MAGIC = Buffer.from("SANADBK1", "ascii");
+var BACKUP_IV_BYTES = 12;
+function backupKey(secret = process.env.SANAD_BACKUP_ENCRYPTION_KEY) {
+  if (typeof secret !== "string" || secret.trim().length < 32) {
+    throw new Error("BACKUP_ENCRYPTION_KEY_NOT_CONFIGURED");
+  }
+  return createHash("sha256").update(secret, "utf8").digest();
+}
+function encryptBackupPayload(data, secret) {
+  const iv = randomBytes(BACKUP_IV_BYTES);
+  const cipher = createCipheriv("aes-256-gcm", backupKey(secret), iv);
+  const ciphertext = Buffer.concat([cipher.update(data), cipher.final()]);
+  return Buffer.concat([BACKUP_MAGIC, iv, cipher.getAuthTag(), ciphertext]);
+}
 var stamp = (d) => d.toISOString().replace(/[:T]/g, "-").slice(0, 16);
 function backupName(at = /* @__PURE__ */ new Date()) {
-  return `backups/sanad-${stamp(at)}.json.gz`;
+  return `backups/sanad-${stamp(at)}.json.gz.enc`;
 }
 function buildBackupPayload(tables, at = /* @__PURE__ */ new Date()) {
   let rows = 0;
@@ -7076,6 +7140,9 @@ function buildBackupPayload(tables, at = /* @__PURE__ */ new Date()) {
   };
 }
 async function runBackup(at = /* @__PURE__ */ new Date()) {
+  if (!process.env.SANAD_BACKUP_ENCRYPTION_KEY || process.env.SANAD_BACKUP_ENCRYPTION_KEY.trim().length < 32) {
+    return { ok: false, skipped: "BACKUP_ENCRYPTION_NOT_CONFIGURED", error: "\u0645\u0641\u062A\u0627\u062D \u062A\u0634\u0641\u064A\u0631 \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u063A\u064A\u0631 \u0645\u0636\u0628\u0648\u0637." };
+  }
   if (storageMode() !== "blob") {
     return { ok: false, skipped: "NO_BLOB_STORE", error: "\u062A\u062E\u0632\u064A\u0646 Blob \u063A\u064A\u0631 \u0645\u0631\u0628\u0648\u0637 \u2014 \u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0627 \u0627\u062A\u062D\u0641\u0638\u062A\u0634." };
   }
@@ -7106,9 +7173,10 @@ async function runBackup(at = /* @__PURE__ */ new Date()) {
     const payload = buildBackupPayload(tables, at);
     const gz = gzipSync(Buffer.from(payload.json, "utf8"), { level: 9 });
     const name = backupName(at);
-    const uploaded = await put2(name, gz, {
+    const encrypted = encryptBackupPayload(gz);
+    await put2(name, encrypted, {
       access: "public",
-      contentType: "application/gzip",
+      contentType: "application/octet-stream",
       addRandomSuffix: false
     });
     let pruned = 0;
@@ -7116,18 +7184,17 @@ async function runBackup(at = /* @__PURE__ */ new Date()) {
       const existing = await list({ prefix: "backups/" });
       const old = existing.blobs.filter((b) => b.pathname !== name).sort((a, b) => a.uploadedAt > b.uploadedAt ? -1 : 1).slice(KEEP_BACKUPS - 1);
       if (old.length) {
-        await del(old.map((b) => b.url));
+        await del2(old.map((b) => b.url));
         pruned = old.length;
       }
     } catch {
     }
     return {
       ok: true,
-      url: uploaded.url,
       name,
       tables: Object.keys(tables).length,
       rows: payload.rows,
-      bytes: gz.length,
+      bytes: encrypted.length,
       pruned
     };
   } catch (err) {
@@ -7237,6 +7304,11 @@ function findLink(data, retailerId, sourceItemId) {
 // src/server/ownerApproval.ts
 import crypto from "node:crypto";
 var TTL_MS = 2 * 60 * 60 * 1e3;
+function samePermissions(left, right) {
+  const a = [...new Set((left || []).map(String))].sort();
+  const b = [...new Set((right || []).map(String))].sort();
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
 var SENSITIVE_PERMISSIONS = ["manage_staff", "edit_prices", "view_profits", "view_cogs"];
 function requiresOwnerApproval(role, permissions) {
   if (role === "owner" || role === "super_admin") {
@@ -7269,7 +7341,7 @@ function writeAll(rows) {
 function createApprovalRequest(input) {
   const rows = readAll();
   const dup = rows.find(
-    (r) => r.tenantId === input.tenantId && r.status === "pending" && r.requestedById === input.requestedById && r.employeeName === input.employeeName && r.employeeRole === input.employeeRole
+    (r) => r.tenantId === input.tenantId && r.status === "pending" && r.requestedById === input.requestedById && r.employeeName === input.employeeName.trim().slice(0, 120) && r.employeeRole === input.employeeRole && samePermissions(r.permissions, input.permissions)
   );
   if (dup && new Date(dup.expiresAt).getTime() > Date.now()) return dup;
   const now = Date.now();
@@ -7278,7 +7350,7 @@ function createApprovalRequest(input) {
     tenantId: input.tenantId,
     requestedBy: input.requestedBy,
     requestedById: input.requestedById,
-    employeeName: input.employeeName,
+    employeeName: input.employeeName.trim().slice(0, 120),
     employeeRole: input.employeeRole,
     permissions: input.permissions.slice(0, 30),
     reason: input.reason,
@@ -7343,7 +7415,7 @@ function reject(tenantId, id, rejectedBy) {
   });
   return rec;
 }
-function consumeApproval(tenantId, id) {
+function consumeApproval(tenantId, id, expected) {
   const rows = readAll();
   const rec = rows.find((r) => r.tenantId === tenantId && r.id === id);
   if (!rec) return { ok: false, error: "\u0637\u0644\u0628 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." };
@@ -7351,18 +7423,178 @@ function consumeApproval(tenantId, id) {
   if (rec.status === "pending") return { ok: false, error: "\u0644\u0645 \u064A\u0648\u0627\u0641\u0642 \u0627\u0644\u0645\u0627\u0644\u0643 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628 \u0628\u0639\u062F." };
   if (rec.status === "rejected") return { ok: false, error: "\u0631\u0641\u0636 \u0627\u0644\u0645\u0627\u0644\u0643 \u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628." };
   if (rec.status === "used") return { ok: false, error: "\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0633\u062A\u064F\u062E\u062F\u0645 \u0645\u0646 \u0642\u0628\u0644 \u2014 \u0627\u0637\u0644\u0628 \u062A\u0635\u0631\u064A\u062D\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B." };
+  if (rec.requestedById !== expected.requestedById || rec.employeeName !== expected.employeeName.trim().slice(0, 120) || rec.employeeRole !== expected.employeeRole || !samePermissions(rec.permissions, expected.permissions)) {
+    return { ok: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0644\u0628 \u062A\u063A\u064A\u0651\u0631\u062A \u0623\u0648 \u0644\u0627 \u062A\u0637\u0627\u0628\u0642 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0639\u062A\u0645\u062F. \u0627\u0637\u0644\u0628 \u0645\u0648\u0627\u0641\u0642\u0629 \u062C\u062F\u064A\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u0627\u0644\u0643." };
+  }
   rec.status = "used";
   rec.usedAt = (/* @__PURE__ */ new Date()).toISOString();
   writeAll(rows);
   return { ok: true, record: rec };
 }
 
+// src/server/staffPinSecurity.ts
+init_pg();
+import { createHash as createHash2, randomBytes as randomBytes2, scryptSync, timingSafeEqual } from "node:crypto";
+var SCRYPT_N = 16384;
+var SCRYPT_R = 8;
+var SCRYPT_P = 1;
+var KEY_LENGTH = 64;
+var WINDOW_MS = 15 * 60 * 1e3;
+var MAX_ATTEMPTS = 5;
+var LOCK_MS = 15 * 60 * 1e3;
+function normalizeStaffPin(value) {
+  if (typeof value !== "string" || !/^\d{4,6}$/.test(value)) return null;
+  if (/^(\d)\1+$/.test(value)) return null;
+  if (["0000", "1234", "4321", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999", "123456", "654321", "1122", "1212", "2580"].includes(value)) return null;
+  const digits = value.split("").map(Number);
+  const ascending = digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 1) % 10);
+  const descending = digits.every((digit, index) => index === 0 || digit === (digits[index - 1] + 9) % 10);
+  if (ascending || descending) return null;
+  return value;
+}
+function deriveHash(pin) {
+  const salt = randomBytes2(16);
+  const derived = scryptSync(pin, salt, KEY_LENGTH, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: 64 * 1024 * 1024 });
+  return "scrypt$" + SCRYPT_N + "$" + SCRYPT_R + "$" + SCRYPT_P + "$" + salt.toString("base64url") + "$" + derived.toString("base64url");
+}
+function createStaffPinHash(value) {
+  const pin = normalizeStaffPin(value);
+  return pin ? deriveHash(pin) : null;
+}
+function verifyStaffPinHash(value, encoded) {
+  const pin = typeof value === "string" && /^\d{4,6}$/.test(value) ? value : null;
+  if (!pin || typeof encoded !== "string" || encoded.length > 512) return false;
+  const parts = encoded.split("$");
+  if (parts.length !== 6 || parts[0] !== "scrypt") return false;
+  const n = Number(parts[1]), r = Number(parts[2]), p = Number(parts[3]);
+  if (n !== SCRYPT_N || r !== SCRYPT_R || p !== SCRYPT_P) return false;
+  try {
+    const salt = Buffer.from(parts[4], "base64url");
+    const expected = Buffer.from(parts[5], "base64url");
+    if (salt.length !== 16 || expected.length !== KEY_LENGTH) return false;
+    const actual = scryptSync(pin, salt, KEY_LENGTH, { N: n, r, p, maxmem: 64 * 1024 * 1024 });
+    return timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+function setEmployeeStaffPin(employee, value) {
+  const hash = createStaffPinHash(value);
+  if (!hash) return false;
+  employee.pinHash = hash;
+  employee.pinVersion = 1;
+  employee.pinUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  delete employee.pin;
+  delete employee.pinWasUsedOnce;
+  return true;
+}
+function safeLegacyEqual(input, stored) {
+  const a = createHash2("sha256").update(input, "utf8").digest();
+  const b = createHash2("sha256").update(stored, "utf8").digest();
+  return timingSafeEqual(a, b);
+}
+function verifyAndMigrateEmployeePin(employee, value) {
+  const pin = typeof value === "string" && /^\d{4,6}$/.test(value) ? value : null;
+  if (!pin) return false;
+  if (employee.pinHash) return verifyStaffPinHash(pin, employee.pinHash);
+  const legacy = typeof employee.pin === "string" ? employee.pin : "";
+  if (!/^\d{4,6}$/.test(legacy) || !safeLegacyEqual(pin, legacy)) return false;
+  employee.pinHash = deriveHash(pin);
+  employee.pinVersion = 1;
+  employee.pinUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  delete employee.pin;
+  return true;
+}
+async function clearAllStaffPinAttempts(tenantId, employeeId) {
+  const prefix = attemptPrefix(tenantId, employeeId);
+  if (!isDbEnabled()) {
+    for (const key of Array.from(localAttempts.keys())) {
+      if (key.startsWith(prefix)) localAttempts.delete(key);
+    }
+    return;
+  }
+  await ensureAttemptTable();
+  await query("DELETE FROM sanad_staff_pin_attempts WHERE attempt_key LIKE $1", [prefix + "%"]);
+}
+var localAttempts = /* @__PURE__ */ new Map();
+var tableReady = null;
+var localCalls = 0;
+function attemptPrefix(tenantId, employeeId) {
+  return createHash2("sha256").update("sanad-staff-pin-v1:" + tenantId + ":" + employeeId, "utf8").digest("hex").slice(0, 32) + ":";
+}
+function attemptKey(tenantId, employeeId, scope = "") {
+  return attemptPrefix(tenantId, employeeId) + createHash2("sha256").update(String(scope || "default"), "utf8").digest("hex").slice(0, 16);
+}
+function pinAttemptScope(ip) {
+  const raw = String(ip || "").trim();
+  if (!raw) return "unknown";
+  return createHash2("sha256").update("sanad-staff-ip:" + raw, "utf8").digest("hex").slice(0, 16);
+}
+async function ensureAttemptTable() {
+  if (!tableReady) {
+    tableReady = query(
+      "CREATE TABLE IF NOT EXISTS sanad_staff_pin_attempts (attempt_key text PRIMARY KEY, failures integer NOT NULL DEFAULT 0, window_started_at bigint NOT NULL, locked_until bigint NOT NULL DEFAULT 0, updated_at bigint NOT NULL)"
+    ).then(() => void 0).catch((err) => {
+      tableReady = null;
+      throw err;
+    });
+  }
+  await tableReady;
+}
+async function peekStaffPinLock(tenantId, employeeId, scope = "") {
+  const now = Date.now();
+  const key = attemptKey(tenantId, employeeId, scope);
+  if (!isDbEnabled()) {
+    const current = localAttempts.get(key);
+    if (current?.lockedUntil && current.lockedUntil > now) {
+      return { allowed: false, retryAfterSeconds: Math.ceil((current.lockedUntil - now) / 1e3) };
+    }
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  await ensureAttemptTable();
+  const { rows } = await query("SELECT locked_until FROM sanad_staff_pin_attempts WHERE attempt_key = $1", [key]);
+  const lockedUntil = Number(rows[0]?.locked_until || 0);
+  if (lockedUntil > now) return { allowed: false, retryAfterSeconds: Math.ceil((lockedUntil - now) / 1e3) };
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+async function registerStaffPinFailure(tenantId, employeeId, scope = "") {
+  const now = Date.now();
+  const key = attemptKey(tenantId, employeeId, scope);
+  if (!isDbEnabled()) {
+    const current = localAttempts.get(key);
+    const state = !current || now - current.windowStartedAt >= WINDOW_MS ? { count: 0, windowStartedAt: now, lockedUntil: 0 } : current;
+    state.count += 1;
+    if (state.count >= MAX_ATTEMPTS) state.lockedUntil = now + LOCK_MS;
+    localAttempts.set(key, state);
+    return state.lockedUntil > now ? { locked: true, retryAfterSeconds: Math.ceil((state.lockedUntil - now) / 1e3) } : { locked: false, retryAfterSeconds: 0 };
+  }
+  await ensureAttemptTable();
+  const sql = "INSERT INTO sanad_staff_pin_attempts (attempt_key, failures, window_started_at, locked_until, updated_at) VALUES ($1, 1, $2, 0, $2) ON CONFLICT (attempt_key) DO UPDATE SET failures = CASE WHEN sanad_staff_pin_attempts.locked_until > EXCLUDED.updated_at THEN sanad_staff_pin_attempts.failures WHEN sanad_staff_pin_attempts.window_started_at <= EXCLUDED.updated_at - $3 THEN 1 ELSE sanad_staff_pin_attempts.failures + 1 END, window_started_at = CASE WHEN sanad_staff_pin_attempts.locked_until > EXCLUDED.updated_at THEN sanad_staff_pin_attempts.window_started_at WHEN sanad_staff_pin_attempts.window_started_at <= EXCLUDED.updated_at - $3 THEN EXCLUDED.updated_at ELSE sanad_staff_pin_attempts.window_started_at END, locked_until = CASE WHEN sanad_staff_pin_attempts.locked_until > EXCLUDED.updated_at THEN sanad_staff_pin_attempts.locked_until WHEN sanad_staff_pin_attempts.window_started_at <= EXCLUDED.updated_at - $3 THEN 0 WHEN sanad_staff_pin_attempts.failures + 1 >= $4 THEN EXCLUDED.updated_at + $5 ELSE 0 END, updated_at = EXCLUDED.updated_at RETURNING failures, locked_until";
+  const { rows } = await query(sql, [key, now, WINDOW_MS, MAX_ATTEMPTS, LOCK_MS]);
+  const lockedUntil = Number(rows[0]?.locked_until || 0);
+  if (lockedUntil > now) return { locked: true, retryAfterSeconds: Math.ceil((lockedUntil - now) / 1e3) };
+  return { locked: false, retryAfterSeconds: 0 };
+}
+async function clearStaffPinAttempts(tenantId, employeeId, scope = "") {
+  const key = attemptKey(tenantId, employeeId, scope);
+  if (!isDbEnabled()) {
+    localAttempts.delete(key);
+    return;
+  }
+  await ensureAttemptTable();
+  await query("DELETE FROM sanad_staff_pin_attempts WHERE attempt_key = $1", [key]);
+  localCalls += 1;
+  if (localCalls % 100 === 0) {
+    await query("DELETE FROM sanad_staff_pin_attempts WHERE updated_at < $1", [Date.now() - 24 * 60 * 60 * 1e3]);
+  }
+}
+
 // src/server/securitySessions.ts
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash as createHash3, createHmac, randomBytes as randomBytes3, randomInt, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 function safeEqual(a, b) {
-  const first = createHash("sha256").update(a, "utf8").digest();
-  const second = createHash("sha256").update(b, "utf8").digest();
-  return timingSafeEqual(first, second);
+  const first = createHash3("sha256").update(a, "utf8").digest();
+  const second = createHash3("sha256").update(b, "utf8").digest();
+  return timingSafeEqual2(first, second);
 }
 function validSigningSecret(secret) {
   return typeof secret === "string" && secret.length >= 32 && secret.length <= 1024;
@@ -7373,22 +7605,22 @@ function passwordMatches(input, configured2) {
 }
 var MERCHANT_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function newMerchantCode() {
-  const block = () => Array.from({ length: 4 }, () => MERCHANT_CODE_ALPHABET[Math.floor(Math.random() * MERCHANT_CODE_ALPHABET.length)]).join("");
+  const block = () => Array.from({ length: 4 }, () => MERCHANT_CODE_ALPHABET[randomInt(MERCHANT_CODE_ALPHABET.length)]).join("");
   return `SND-${block()}-${block()}-${block()}`;
 }
 function merchantCodeHash(input) {
   if (typeof input !== "string" || input.length > 80) return null;
   const normalized = input.toUpperCase().replace(/[\s-]/g, "");
   if (/^SND[A-HJ-NP-Z2-9]{8,16}$/.test(normalized)) {
-    return createHash("sha256").update(`sanad-merchant-code-v2:${normalized}`, "utf8").digest("hex");
+    return createHash3("sha256").update(`sanad-merchant-code-v2:${normalized}`, "utf8").digest("hex");
   }
   if (/^SND[0-9A-F]{40}$/.test(normalized)) {
-    return createHash("sha256").update(`sanad-merchant-code-v1:${normalized}`, "utf8").digest("hex");
+    return createHash3("sha256").update(`sanad-merchant-code-v1:${normalized}`, "utf8").digest("hex");
   }
   return null;
 }
 function adminRevision(password) {
-  return createHash("sha256").update(`sanad-admin-password-v1:${password}`, "utf8").digest("hex");
+  return createHash3("sha256").update(`sanad-admin-password-v1:${password}`, "utf8").digest("hex");
 }
 function signature(payload, secret) {
   return createHmac("sha256", secret).update(`sanad-session-v1.${payload}`).digest("base64url");
@@ -7408,7 +7640,7 @@ function signSession(input, secret, now = Date.now()) {
     revision: input.revision,
     issuedAt: now,
     expiresAt: now + maxAge,
-    nonce: randomBytes(16).toString("hex")
+    nonce: randomBytes3(16).toString("hex")
   };
   const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
   return `${payload}.${signature(payload, secret)}`;
@@ -7524,23 +7756,17 @@ function adminAuthMiddleware(req, res, next) {
 function merchantAuthMiddleware(req, res, next) {
   const secret = getSecret();
   if (!validSigningSecret(secret)) {
+    if (process.env.NODE_ENV === "production" || process.env.VERCEL === "1") {
+      return res.status(500).json({ error: "AUTH_NOT_CONFIGURED", message: "\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0623\u0645\u0627\u0646 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629 \u0641\u064A \u0627\u0644\u062E\u0627\u062F\u0645." });
+    }
     const fallbackId = req.headers["x-tenant-id"] || "tenant_alrowad";
     const fallbackTenant = db.getTenant(fallbackId);
     if (!fallbackTenant) return res.status(404).json({ error: "\u0627\u0644\u0645\u0646\u0634\u0623\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0627\u0644\u0646\u0638\u0627\u0645" });
     const authReq2 = req;
     authReq2.tenantId = fallbackId;
-    const rawActorName2 = req.headers["x-actor-name"] || "";
-    let decodedActorName = fallbackTenant.ownerName || fallbackTenant.tradeName || "\u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631";
-    if (rawActorName2) {
-      try {
-        decodedActorName = decodeURIComponent(rawActorName2);
-      } catch {
-        decodedActorName = rawActorName2;
-      }
-    }
-    authReq2.actorName = decodedActorName;
-    authReq2.actorRole = req.headers["x-actor-role"] || "owner";
-    authReq2.actorId = req.headers["x-actor-id"] || "emp_owner_" + fallbackId;
+    authReq2.actorName = fallbackTenant.ownerName || fallbackTenant.tradeName || "\u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631";
+    authReq2.actorRole = "owner";
+    authReq2.actorId = "emp_owner_" + fallbackId;
     authReq2.authRole = "merchant";
     return next();
   }
@@ -7564,15 +7790,15 @@ function merchantAuthMiddleware(req, res, next) {
   if (staffToken) {
     const staffClaims = verifySession(staffToken, secret, "staff");
     if (!staffClaims || staffClaims.tenantId !== tenant.id) {
-      authReq.actorId = `emp_owner_${tenant.id}`;
-      authReq.actorName = tenant.ownerName || tenant.tradeName || "\u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631";
-      authReq.actorRole = "owner";
-      authReq.authRole = "merchant";
-      req.merchantClaims = claims;
-      return next();
+      clearCookie(res, "sanad_staff_token");
+      return res.status(401).json({
+        error: "STAFF_SESSION_INVALID",
+        message: "\u0627\u0646\u062A\u0647\u062A \u062C\u0644\u0633\u0629 \u0627\u0644\u0645\u0648\u0638\u0641 \u0623\u0648 \u0644\u0645 \u062A\u0639\u062F \u0635\u0627\u0644\u062D\u0629 \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062C\u0631. \u062D\u062F\u0651\u062B \u0627\u0644\u0635\u0641\u062D\u0629 \u0648\u0633\u062C\u0651\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B."
+      });
     }
     const staffEmployee = (db.getSchema().employees || []).find((e) => e.id === staffClaims.employeeId && e.tenantId === tenant.id);
     if (!staffEmployee || staffEmployee.isActive === false) {
+      clearCookie(res, "sanad_staff_token");
       return res.status(403).json({ error: "STAFF_REVOKED", message: "\u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0638\u0641 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644 \u2014 \u0631\u0627\u062C\u0639 \u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631." });
     }
     authReq.actorId = staffEmployee.id;
@@ -7583,31 +7809,9 @@ function merchantAuthMiddleware(req, res, next) {
     req.staffSession = true;
     return next();
   }
-  const rawActorId = req.headers["x-actor-id"] || "emp_owner_" + tenant.id;
-  const rawActorName = req.headers["x-actor-name"] || "";
-  let decodedName = tenant.ownerName || tenant.tradeName || "\u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631";
-  if (rawActorName) {
-    try {
-      decodedName = decodeURIComponent(rawActorName);
-    } catch {
-      decodedName = rawActorName;
-    }
-  }
-  const rawRole = req.headers["x-actor-role"] || "owner";
-  const employees = db.getSchema().employees || [];
-  const employee = employees.find((e) => e.id === rawActorId);
-  if (employee) {
-    if (employee.tenantId !== tenant.id) {
-      return res.status(403).json({ error: "FORBIDDEN_ACTOR", message: "\u0647\u0630\u0627 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0644\u0627 \u064A\u062A\u0628\u0639 \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062C\u0631." });
-    }
-    authReq.actorId = employee.id;
-    authReq.actorName = employee.name;
-    authReq.actorRole = employee.role;
-  } else {
-    authReq.actorId = `emp_owner_${tenant.id}`;
-    authReq.actorName = decodedName;
-    authReq.actorRole = rawRole || "owner";
-  }
+  authReq.actorId = `emp_owner_${tenant.id}`;
+  authReq.actorName = tenant.ownerName || tenant.tradeName || "\u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631";
+  authReq.actorRole = "owner";
   authReq.authRole = "merchant";
   req.merchantClaims = claims;
   next();
@@ -7658,18 +7862,43 @@ function listStaffForLogin(tenantId) {
   return (db.getSchema().employees || []).filter((e) => e.tenantId === tenantId && e.isActive !== false && e.role !== "super_admin").map((e) => ({ id: e.id, name: e.name, role: e.role }));
 }
 function staffPinMatches(tenantId, employeeId, pin) {
-  const pinClean = String(pin ?? "").replace(/\D/g, "").slice(0, 6);
-  if (pinClean.length < 4) return { error: "INVALID_PIN" };
   const employee = (db.getSchema().employees || []).find((e) => e.id === employeeId && e.tenantId === tenantId);
   if (!employee || employee.isActive === false) return { error: "EMPLOYEE_NOT_FOUND" };
-  const actual = String(employee.pin || "");
-  if (!actual) return { error: "INVALID_PIN" };
-  return actual === pinClean ? { employee } : { error: "INVALID_PIN" };
+  const wasLegacy = !employee.pinHash && typeof employee.pin === "string";
+  const legacyWeak = wasLegacy && !normalizeStaffPin(employee.pin);
+  if (employee.pinWasUsedOnce === true) {
+    return { error: "PIN_MUST_BE_CHANGED" };
+  }
+  if (!verifyAndMigrateEmployeePin(employee, pin)) return { error: "INVALID_PIN" };
+  if (legacyWeak) {
+    employee.pinWasUsedOnce = true;
+    db.commit();
+  } else if (wasLegacy) {
+    db.commit();
+  }
+  return { employee, mustChangePin: legacyWeak };
 }
 
 // src/server/routes.ts
 import crypto2 from "node:crypto";
 var apiRouter = Router();
+function cronAuthMiddleware(req, res, next) {
+  const expected = process.env.CRON_SECRET;
+  const authorization = req.headers.authorization || "";
+  const prefix = "Bearer ";
+  if (typeof expected !== "string" || expected.length < 32) {
+    return res.status(503).json({ error: "CRON_AUTH_NOT_CONFIGURED", message: "\u0625\u0639\u062F\u0627\u062F \u062D\u0645\u0627\u064A\u0629 \u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0645\u062C\u062F\u0648\u0644\u0629 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644." });
+  }
+  if (!authorization.startsWith(prefix)) {
+    return res.status(401).json({ error: "CRON_UNAUTHORIZED" });
+  }
+  const supplied = Buffer.from(authorization.slice(prefix.length), "utf8");
+  const configured2 = Buffer.from(expected, "utf8");
+  if (supplied.length !== configured2.length || !crypto2.timingSafeEqual(supplied, configured2)) {
+    return res.status(401).json({ error: "CRON_UNAUTHORIZED" });
+  }
+  return next();
+}
 apiRouter.get("/barcode-lookup/:barcode", barcodeLookupHandler);
 function tryMerchantTenantId(req) {
   const secret = process.env.SANAD_AUTH_SECRET;
@@ -7954,15 +8183,52 @@ apiRouter.get("/auth/staff/me", merchantAuthMiddleware, (req, res) => {
     employee: employee ? { id: employee.id, name: employee.name, role: employee.role } : { id: authReq.actorId, name: authReq.actorName, role: authReq.actorRole }
   });
 });
-apiRouter.post("/auth/staff/login", merchantAuthMiddleware, (req, res) => {
+apiRouter.post("/auth/staff/login", merchantAuthMiddleware, async (req, res) => {
   const authReq = req;
   const { employeeId, pin } = req.body || {};
-  const result = staffPinMatches(authReq.tenantId, String(employeeId || ""), pin);
+  const targetEmployeeId = String(employeeId || "");
+  const employee = (db.getSchema().employees || []).find((e) => e.id === targetEmployeeId && e.tenantId === authReq.tenantId && e.isActive !== false);
+  if (!employee) return res.status(404).json({ error: "EMPLOYEE_NOT_FOUND", message: "\u0627\u0644\u0645\u0648\u0638\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062C\u0631." });
+  const scope = pinAttemptScope(req.ip || req.headers["x-forwarded-for"] || "");
+  let lock;
+  try {
+    lock = await peekStaffPinLock(authReq.tenantId, targetEmployeeId, scope);
+  } catch (error) {
+    console.error("[AUTH] Staff PIN limiter unavailable:", error);
+    return res.status(503).json({ error: "PIN_CHECK_UNAVAILABLE", message: "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u062D\u0627\u0644\u064A\u0627\u064B \u2014 \u062D\u0627\u0648\u0644 \u0644\u0627\u062D\u0642\u0627\u064B." });
+  }
+  if (!lock.allowed) {
+    res.setHeader("Retry-After", String(lock.retryAfterSeconds));
+    return res.status(429).json({ error: "PIN_TEMPORARILY_LOCKED", retryAfterSeconds: lock.retryAfterSeconds, message: "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u062B\u0645 \u062D\u0627\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B." });
+  }
+  const result = staffPinMatches(authReq.tenantId, targetEmployeeId, pin);
   if (result.error === "EMPLOYEE_NOT_FOUND") {
     return res.status(404).json({ error: "EMPLOYEE_NOT_FOUND", message: "\u0627\u0644\u0645\u0648\u0638\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062C\u0631." });
   }
+  if (result.error === "PIN_MUST_BE_CHANGED") {
+    return res.status(403).json({
+      error: "PIN_MUST_BE_CHANGED",
+      mustChangePin: true,
+      message: "\u0631\u0645\u0632\u0643 \u0627\u0644\u0633\u0631\u064A \u0636\u0639\u064A\u0641 \u0648\u0627\u0633\u062A\u064F\u062E\u062F\u0645 \u0645\u0631\u0629 \u0648\u0627\u062D\u062F\u0629 \u0644\u0644\u062F\u062E\u0648\u0644. \u0627\u0637\u0644\u0628 \u0645\u0646 \u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631 \u0636\u0628\u0637 \u0631\u0645\u0632 \u062C\u062F\u064A\u062F (4\u20136 \u0623\u0631\u0642\u0627\u0645 \u063A\u064A\u0631 \u0645\u062A\u0633\u0644\u0633\u0644 \u0648\u0644\u0627 \u0645\u062A\u0643\u0631\u0631)."
+    });
+  }
   if (result.error === "INVALID_PIN") {
+    try {
+      const failure = await registerStaffPinFailure(authReq.tenantId, targetEmployeeId, scope);
+      if (failure.locked) {
+        res.setHeader("Retry-After", String(failure.retryAfterSeconds));
+        return res.status(429).json({ error: "PIN_TEMPORARILY_LOCKED", retryAfterSeconds: failure.retryAfterSeconds, message: "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u062B\u0645 \u062D\u0627\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B." });
+      }
+    } catch (error) {
+      console.error("[AUTH] Staff PIN limiter unavailable:", error);
+    }
     return res.status(401).json({ error: "INVALID_PIN", message: "\u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u0633\u0631\u064A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D \u2014 \u062C\u0631\u0651\u0628 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649 \u0623\u0648 \u0631\u0627\u062C\u0639 \u0627\u0644\u0645\u0627\u0644\u0643." });
+  }
+  try {
+    await clearStaffPinAttempts(authReq.tenantId, targetEmployeeId, scope);
+  } catch (error) {
+    console.error("[AUTH] Failed to clear Staff PIN attempts:", error);
+    return res.status(503).json({ error: "PIN_CHECK_UNAVAILABLE", message: "\u062A\u0639\u0630\u0651\u0631 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u062D\u0627\u0644\u064A\u0627\u064B \u2014 \u062D\u0627\u0648\u0644 \u0644\u0627\u062D\u0642\u0627\u064B." });
   }
   const tenant = db.getTenant(authReq.tenantId);
   const revision = String(tenant?.merchantCodeHash || "");
@@ -7977,11 +8243,49 @@ apiRouter.post("/auth/staff/login", merchantAuthMiddleware, (req, res) => {
     entityId: result.employee.id,
     details: `\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0648\u0638\u0641 ${result.employee.name} \u0628\u0631\u0645\u0632\u0647 \u0627\u0644\u0633\u0631\u064A`
   });
+  if (result.mustChangePin) {
+    db.logAudit({
+      tenantId: authReq.tenantId,
+      actorId: result.employee.id,
+      actorName: result.employee.name,
+      action: "STAFF_WEAK_PIN_LOGIN",
+      entity: "Employee",
+      entityId: result.employee.id,
+      details: `\u062F\u062E\u0648\u0644 \u0628\u0631\u0645\u0632 \u0633\u0631\u064A \u0636\u0639\u064A\u0641 \u0642\u062F\u064A\u0645 \u0644\u0644\u0645\u0648\u0638\u0641 ${result.employee.name} \u2014 \u064A\u062C\u0628 \u062A\u063A\u064A\u064A\u0631\u0647`
+    });
+  }
   res.json({
     success: true,
     token: token2,
+    mustChangePin: !!result.mustChangePin,
     employee: { id: result.employee.id, name: result.employee.name, role: result.employee.role, permissions: result.employee.permissions || [] }
   });
+});
+apiRouter.post("/admin/staff-pin/unlock", adminAuthMiddleware, async (req, res) => {
+  const tenantId = String(req.body?.tenantId || "").trim();
+  const employeeId = String(req.body?.employeeId || "").trim();
+  if (!tenantId || !employeeId) {
+    return res.status(400).json({ error: "MISSING_FIELDS", message: "\u062D\u062F\u0651\u062F \u0627\u0644\u0645\u062A\u062C\u0631 \u0648\u0627\u0644\u0645\u0648\u0638\u0641." });
+  }
+  const employee = (db.getSchema().employees || []).find((e) => e.id === employeeId && e.tenantId === tenantId);
+  if (!employee) return res.status(404).json({ error: "EMPLOYEE_NOT_FOUND", message: "\u0627\u0644\u0645\u0648\u0638\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062C\u0631." });
+  try {
+    await clearStaffPinAttempts(tenantId, employeeId, String(req.body?.scope || ""));
+    await clearAllStaffPinAttempts(tenantId, employeeId);
+  } catch (error) {
+    console.error("[ADMIN] Failed to clear PIN attempts:", error);
+    return res.status(503).json({ error: "PIN_UNLOCK_FAILED", message: "\u062A\u0639\u0630\u0651\u0631 \u0641\u0643\u0651 \u0627\u0644\u0642\u0641\u0644 \u2014 \u062D\u0627\u0648\u0644 \u0644\u0627\u062D\u0642\u0627\u064B." });
+  }
+  db.logAudit({
+    tenantId,
+    actorId: req.adminId || "admin",
+    actorName: "\u0625\u062F\u0627\u0631\u0629 \u0633\u0646\u062F",
+    action: "STAFF_PIN_UNLOCKED",
+    entity: "Employee",
+    entityId: employeeId,
+    details: `\u0641\u0643\u0651 \u0642\u0641\u0644 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u0633\u0631\u064A \u0644\u0644\u0645\u0648\u0638\u0641 ${employee.name} \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629`
+  });
+  res.json({ success: true, employeeId, message: "\u062A\u0645 \u0641\u0643\u0651 \u0627\u0644\u0642\u0641\u0644 \u2014 \u064A\u0645\u0643\u0646 \u0644\u0644\u0645\u0648\u0638\u0641 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0627\u0644\u0622\u0646." });
 });
 apiRouter.post("/auth/staff/logout", (_req, res) => {
   destroyStaffSession(res);
@@ -8343,7 +8647,19 @@ apiRouter.post("/branches", merchantAuthMiddleware, (req, res) => {
 });
 apiRouter.get("/employees", merchantAuthMiddleware, (req, res) => {
   const authReq = req;
-  const employees = db.getSchema().employees.filter((e) => e.tenantId === authReq.tenantId);
+  const employees = db.getSchema().employees.filter((e) => e.tenantId === authReq.tenantId).map((e) => ({
+    id: e.id,
+    tenantId: e.tenantId,
+    branchId: e.branchId,
+    name: e.name,
+    email: e.email,
+    phone: e.phone,
+    role: e.role,
+    permissions: e.permissions,
+    maxDiscountPct: e.maxDiscountPct,
+    isActive: e.isActive,
+    createdAt: e.createdAt
+  }));
   res.json({ employees });
 });
 function resolveOwnerEmployee(tenantId, actorId) {
@@ -8398,17 +8714,45 @@ apiRouter.post("/employees/approvals", merchantAuthMiddleware, (req, res) => {
   });
   res.json({ success: true, required: true, approval, reason: gate.reason });
 });
-apiRouter.post("/employees/approvals/:id/approve", merchantAuthMiddleware, requireOwnerActor, (req, res) => {
+apiRouter.post("/employees/approvals/:id/approve", merchantAuthMiddleware, requireOwnerActor, async (req, res) => {
   const authReq = req;
-  const pin = String(req.body?.ownerPin || "").replace(/\D/g, "");
+  const pin = typeof req.body?.ownerPin === "string" ? req.body.ownerPin : "";
   const owner = req.ownerEmployee || resolveOwnerEmployee(authReq.tenantId, authReq.actorId);
-  const ownerPin = String(owner?.pin || "");
-  if (!ownerPin) {
+  if (!owner || !owner.pinHash && !String(owner.pin || "")) {
     return res.status(409).json({ error: "OWNER_PIN_NOT_SET", message: "\u0644\u0645 \u064A\u064F\u0636\u0628\u0637 \u0631\u0645\u0632 \u0633\u0631\u064A \u0644\u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631 \u0628\u0639\u062F \u2014 \u0627\u0636\u0628\u0637\u0647 \u0645\u0646 \u062A\u0628\u0648\u064A\u0628 \u0627\u0644\u0645\u0648\u0638\u0641\u064A\u0646." });
   }
-  if (!pin || pin !== ownerPin) {
+  const ownerScope = pinAttemptScope(req.ip || req.headers["x-forwarded-for"] || "");
+  let attempt;
+  try {
+    attempt = await peekStaffPinLock(authReq.tenantId, owner.id, ownerScope);
+  } catch (error) {
+    console.error("[AUTH] Owner PIN limiter unavailable:", error);
+    return res.status(503).json({ error: "PIN_CHECK_UNAVAILABLE", message: "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u062D\u0627\u0644\u064A\u0627\u064B \u2014 \u062D\u0627\u0648\u0644 \u0644\u0627\u062D\u0642\u0627\u064B." });
+  }
+  if (!attempt.allowed) {
+    res.setHeader("Retry-After", String(attempt.retryAfterSeconds));
+    return res.status(429).json({ error: "PIN_TEMPORARILY_LOCKED", retryAfterSeconds: attempt.retryAfterSeconds, message: "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u062B\u0645 \u062D\u0627\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B." });
+  }
+  const wasLegacy = !owner.pinHash && typeof owner.pin === "string";
+  if (!verifyAndMigrateEmployeePin(owner, pin)) {
+    try {
+      const failure = await registerStaffPinFailure(authReq.tenantId, owner.id, ownerScope);
+      if (failure.locked) {
+        res.setHeader("Retry-After", String(failure.retryAfterSeconds));
+        return res.status(429).json({ error: "PIN_TEMPORARILY_LOCKED", retryAfterSeconds: failure.retryAfterSeconds, message: "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u062B\u0645 \u062D\u0627\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B." });
+      }
+    } catch (error) {
+      console.error("[AUTH] Owner PIN limiter unavailable:", error);
+    }
     return res.status(401).json({ error: "OWNER_PIN_INVALID", message: "\u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u0633\u0631\u064A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D \u2014 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u064A\u062D\u062A\u0627\u062C \u0631\u0645\u0632 \u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631." });
   }
+  try {
+    await clearStaffPinAttempts(authReq.tenantId, owner.id, ownerScope);
+  } catch (error) {
+    console.error("[AUTH] Failed to clear owner PIN attempts:", error);
+    return res.status(503).json({ error: "PIN_CHECK_UNAVAILABLE", message: "\u062A\u0639\u0630\u0651\u0631 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0639\u0645\u0644\u064A\u0629 \u062D\u0627\u0644\u064A\u0627\u064B \u2014 \u062D\u0627\u0648\u0644 \u0644\u0627\u062D\u0642\u0627\u064B." });
+  }
+  if (wasLegacy) db.commit();
   const record = approve(authReq.tenantId, String(req.params.id), authReq.actorName);
   if (!record) {
     return res.status(404).json({ error: "APPROVAL_NOT_FOUND", message: "\u0627\u0644\u0637\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0623\u0648 \u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u062A\u0647." });
@@ -8441,6 +8785,9 @@ apiRouter.post("/employees", merchantAuthMiddleware, (req, res) => {
   if (!name || !role) {
     return res.status(400).json({ error: "\u0627\u0644\u0627\u0633\u0645 \u0648\u0627\u0644\u0645\u0633\u0645\u0649 \u0627\u0644\u0648\u0638\u064A\u0641\u064A \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
   }
+  if (!normalizeStaffPin(typeof pin === "string" ? pin : "")) {
+    return res.status(400).json({ error: "INVALID_OR_WEAK_PIN", message: "\u0623\u062F\u062E\u0644 \u0631\u0645\u0632\u0627\u064B \u0645\u0646 4 \u0625\u0644\u0649 6 \u0623\u0631\u0642\u0627\u0645\u060C \u0648\u062A\u062C\u0646\u0628 \u0627\u0644\u0631\u0645\u0648\u0632 \u0627\u0644\u0633\u0647\u0644\u0629 \u0623\u0648 \u0627\u0644\u0645\u062A\u0648\u0642\u0639\u0629." });
+  }
   const requestedPerms = Array.isArray(permissions) ? permissions.map(String) : [];
   const actorIsOwner = (resolveOwnerEmployee(authReq.tenantId, authReq.actorId)?.role || authReq.actorRole) === "owner";
   const gate = actorIsOwner ? { required: false, reason: "" } : requiresOwnerApproval(String(role), requestedPerms);
@@ -8452,7 +8799,12 @@ apiRouter.post("/employees", merchantAuthMiddleware, (req, res) => {
         reason: gate.reason
       });
     }
-    const consumed = consumeApproval(authReq.tenantId, String(approvalId));
+    const consumed = consumeApproval(authReq.tenantId, String(approvalId), {
+      requestedById: authReq.actorId,
+      employeeName: String(name).trim(),
+      employeeRole: String(role),
+      permissions: requestedPerms
+    });
     if (!consumed.ok) {
       return res.status(428).json({
         error: "OWNER_APPROVAL_INVALID",
@@ -8461,7 +8813,6 @@ apiRouter.post("/employees", merchantAuthMiddleware, (req, res) => {
       });
     }
   }
-  const pinClean = String(pin || "").replace(/\D/g, "").slice(0, 6);
   const newEmployee = {
     id: newId("emp"),
     tenantId: authReq.tenantId,
@@ -8470,12 +8821,14 @@ apiRouter.post("/employees", merchantAuthMiddleware, (req, res) => {
     email: email || "",
     phone: phone || "",
     role,
-    pin: pinClean.length >= 4 ? pinClean : "0000",
     permissions: Array.isArray(permissions) && permissions.length ? permissions.map(String) : role === "owner" ? ["all"] : ["pos:sell", "inventory:view"],
     maxDiscountPct: Number(maxDiscountPct) || 10,
     isActive: true,
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
+  if (!setEmployeeStaffPin(newEmployee, typeof pin === "string" ? pin : "")) {
+    return res.status(400).json({ error: "INVALID_OR_WEAK_PIN", message: "\u0623\u062F\u062E\u0644 \u0631\u0645\u0632\u0627\u064B \u0645\u0646 4 \u0625\u0644\u0649 6 \u0623\u0631\u0642\u0627\u0645\u060C \u0648\u062A\u062C\u0646\u0628 \u0627\u0644\u0631\u0645\u0648\u0632 \u0627\u0644\u0633\u0647\u0644\u0629 \u0623\u0648 \u0627\u0644\u0645\u062A\u0648\u0642\u0639\u0629." });
+  }
   db.getSchema().employees.push(newEmployee);
   db.commit();
   db.logAudit({
@@ -8487,7 +8840,8 @@ apiRouter.post("/employees", merchantAuthMiddleware, (req, res) => {
     entityId: newEmployee.id,
     details: `\u0625\u0636\u0627\u0641\u0629 \u0645\u0648\u0638\u0641 \u062C\u062F\u064A\u062F: ${name} \u0628\u062F\u0642\u0629 \u062F\u0648\u0631: ${role}`
   });
-  res.json({ success: true, employee: newEmployee });
+  const { pin: _pin, pinHash: _pinHash, ...safeNewEmployee } = newEmployee;
+  res.json({ success: true, employee: safeNewEmployee });
 });
 apiRouter.put("/employees/:id", merchantAuthMiddleware, (req, res) => {
   const authReq = req;
@@ -8496,6 +8850,16 @@ apiRouter.put("/employees/:id", merchantAuthMiddleware, (req, res) => {
   );
   if (!emp) return res.status(404).json({ error: "\u0627\u0644\u0645\u0648\u0638\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
   const { name, email, phone, role, pin, branchId, maxDiscountPct, permissions, isActive, approvalId } = req.body || {};
+  if (typeof pin === "string" && pin.trim() && authReq.actorRole !== "owner" && authReq.actorRole !== "super_admin") {
+    return res.status(403).json({ error: "OWNER_ONLY_PIN_CHANGE", message: "\u062A\u063A\u064A\u064A\u0631 \u0627\u0644\u0631\u0645\u0632 \u0627\u0644\u0633\u0631\u064A \u0644\u0644\u0645\u0648\u0638\u0641\u064A\u0646 \u0645\u062A\u0627\u062D \u0644\u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u062A\u062C\u0631 \u0641\u0642\u0637." });
+  }
+  if (typeof pin === "string" && pin.trim() && !normalizeStaffPin(pin)) {
+    const sameAsCurrent = verifyAndMigrateEmployeePin(emp, pin);
+    if (sameAsCurrent) db.commit();
+    if (!sameAsCurrent) {
+      return res.status(400).json({ error: "INVALID_OR_WEAK_PIN", message: "\u0623\u062F\u062E\u0644 \u0631\u0645\u0632\u0627\u064B \u0645\u0646 4 \u0625\u0644\u0649 6 \u0623\u0631\u0642\u0627\u0645\u060C \u0648\u062A\u062C\u0646\u0628 \u0627\u0644\u0631\u0645\u0648\u0632 \u0627\u0644\u0633\u0647\u0644\u0629 \u0623\u0648 \u0627\u0644\u0645\u062A\u0648\u0642\u0639\u0629." });
+    }
+  }
   const nextRole = typeof role === "string" && role ? role : emp.role;
   const nextPerms = Array.isArray(permissions) ? permissions.map(String) : emp.permissions || [];
   const actorIsOwner = (resolveOwnerEmployee(authReq.tenantId, authReq.actorId)?.role || authReq.actorRole) === "owner";
@@ -8508,7 +8872,12 @@ apiRouter.put("/employees/:id", merchantAuthMiddleware, (req, res) => {
         reason: gate.reason
       });
     }
-    const consumed = consumeApproval(authReq.tenantId, String(approvalId));
+    const consumed = consumeApproval(authReq.tenantId, String(approvalId), {
+      requestedById: authReq.actorId,
+      employeeName: typeof name === "string" && name.trim() ? name.trim() : emp.name,
+      employeeRole: String(nextRole),
+      permissions: nextPerms
+    });
     if (!consumed.ok) {
       return res.status(428).json({ error: "OWNER_APPROVAL_INVALID", message: consumed.error || "\u0627\u0644\u062A\u0635\u0631\u064A\u062D \u063A\u064A\u0631 \u0635\u0627\u0644\u062D.", reason: gate.reason });
     }
@@ -8521,9 +8890,10 @@ apiRouter.put("/employees/:id", merchantAuthMiddleware, (req, res) => {
   if (maxDiscountPct !== void 0) emp.maxDiscountPct = Number(maxDiscountPct) || 0;
   if (typeof isActive === "boolean") emp.isActive = isActive;
   if (Array.isArray(permissions)) emp.permissions = permissions.map(String);
-  if (typeof pin === "string") {
-    const pinClean = pin.replace(/\D/g, "").slice(0, 6);
-    if (pinClean.length >= 4) emp.pin = pinClean;
+  if (typeof pin === "string" && pin.trim()) {
+    if (!setEmployeeStaffPin(emp, pin)) {
+      return res.status(400).json({ error: "INVALID_OR_WEAK_PIN", message: "\u0623\u062F\u062E\u0644 \u0631\u0645\u0632\u0627\u064B \u0645\u0646 4 \u0625\u0644\u0649 6 \u0623\u0631\u0642\u0627\u0645\u060C \u0648\u062A\u062C\u0646\u0628 \u0627\u0644\u0631\u0645\u0648\u0632 \u0627\u0644\u0633\u0647\u0644\u0629 \u0623\u0648 \u0627\u0644\u0645\u062A\u0648\u0642\u0639\u0629." });
+    }
   }
   db.commit();
   db.logAudit({
@@ -8535,7 +8905,8 @@ apiRouter.put("/employees/:id", merchantAuthMiddleware, (req, res) => {
     entityId: emp.id,
     details: `\u062A\u0639\u062F\u064A\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0648\u0638\u0641: ${emp.name}`
   });
-  res.json({ success: true, employee: emp });
+  const { pin: _pin, pinHash: _pinHash, ...safeUpdatedEmployee } = emp;
+  res.json({ success: true, employee: safeUpdatedEmployee });
 });
 apiRouter.delete("/employees/:id", merchantAuthMiddleware, (req, res) => {
   const authReq = req;
@@ -11048,7 +11419,7 @@ apiRouter.post("/admin/currency/alerts/run", adminAuthMiddleware, async (_req, r
     message
   });
 });
-apiRouter.get("/cron/currency-rates", async (_req, res) => {
+apiRouter.get("/cron/currency-rates", cronAuthMiddleware, async (_req, res) => {
   const result = await refreshLiveRates("\u062A\u062D\u062F\u064A\u062B \u064A\u0648\u0645\u064A \u062A\u0644\u0642\u0627\u0626\u064A");
   await db.flush({ lock: false }).catch(() => {
   });
@@ -13247,6 +13618,9 @@ apiRouter.get("/pos/sales/:saleId/slip", async (req, res) => {
     if (!idMatch) return res.status(404).json({ error: "NO_SLIP", message: "\u0647\u0630\u0647 \u0627\u0644\u0641\u0627\u062A\u0648\u0631\u0629 \u0628\u0644\u0627 \u0635\u0648\u0631\u0629 \u0625\u0634\u0639\u0627\u0631." });
     const media = await getMedia(idMatch[1]);
     if (!media) return res.status(404).json({ error: "NOT_FOUND", message: "\u0627\u0644\u0635\u0648\u0631\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629." });
+    if (media.private && (media.url || !media.data?.length)) {
+      return res.status(410).json({ error: "PRIVATE_MEDIA_REUPLOAD_REQUIRED", message: "\u0625\u0634\u0639\u0627\u0631 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u0627\u0644\u0642\u062F\u064A\u0645 \u064A\u062D\u062A\u0627\u062C \u0625\u0639\u0627\u062F\u0629 \u0631\u0641\u0639 \u0644\u062D\u0645\u0627\u064A\u062A\u0647." });
+    }
     if (media.url) return res.redirect(302, media.url);
     res.setHeader("Content-Type", media.mime || "image/jpeg");
     res.setHeader("Cache-Control", "private, max-age=3600");
@@ -13278,6 +13652,9 @@ apiRouter.get("/media/:id", async (req, res) => {
         }
         return;
       }
+    }
+    if (media.private && (media.url || !media.data?.length)) {
+      return res.status(410).json({ error: "PRIVATE_MEDIA_REUPLOAD_REQUIRED", message: "\u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u062E\u0627\u0635 \u064A\u062D\u062A\u0627\u062C \u0625\u0639\u0627\u062F\u0629 \u0631\u0641\u0639 \u0644\u062D\u0645\u0627\u064A\u062A\u0647." });
     }
     if (media.url) {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
@@ -13910,7 +14287,6 @@ function ensureOwnerEmployee(tenantId, ownerName, phone) {
     name: ownerName,
     phone,
     role: "owner",
-    pin: "1234",
     permissions: ["all"],
     maxDiscountPct: 50,
     isActive: true,
@@ -14299,15 +14675,15 @@ apiRouter.post("/notifications/scan", async (_req, res) => {
   const result = await runNotificationScan();
   res.json({ success: true, ...result });
 });
-apiRouter.get("/cron/notify-scan", async (_req, res) => {
+apiRouter.get("/cron/notify-scan", cronAuthMiddleware, async (_req, res) => {
   const result = await runNotificationScan({ push: true });
   res.json({ success: true, ...result });
 });
-apiRouter.get("/cron/watchdog", async (_req, res) => {
+apiRouter.get("/cron/watchdog", cronAuthMiddleware, async (_req, res) => {
   const report = await runWatchdog();
   res.status(report.ok ? 200 : 503).json(report);
 });
-apiRouter.get("/cron/test-alert", async (_req, res) => {
+apiRouter.get("/cron/test-alert", adminAuthMiddleware, async (_req, res) => {
   if (!anyChannelConfigured()) {
     return res.status(400).json({
       ok: false,
@@ -14321,7 +14697,7 @@ apiRouter.get("/cron/test-alert", async (_req, res) => {
   );
   res.status(verdict.sent > 0 ? 200 : 502).json({ ok: verdict.sent > 0, ...verdict });
 });
-apiRouter.get("/cron/backup", async (_req, res) => {
+apiRouter.get("/cron/backup", cronAuthMiddleware, async (_req, res) => {
   const result = await runBackup();
   res.status(result.ok ? 200 : 500).json(result);
 });
@@ -14519,6 +14895,9 @@ function createApp() {
       media: { storage: storageMode() },
       alerts: { channels: channelsConfigured() }
     });
+  });
+  app.use("/api", (req, res) => {
+    res.status(404).json({ error: "NOT_FOUND", message: "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u062E\u0627\u062F\u0645." });
   });
   app.use("/assets", express.static(path.resolve(__dirname, "public/assets")));
   app.use("/icons", express.static(path.resolve(__dirname, "public/icons")));

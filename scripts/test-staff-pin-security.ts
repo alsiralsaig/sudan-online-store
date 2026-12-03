@@ -7,6 +7,9 @@ import {
   normalizeStaffPin,
   consumeStaffPinAttempt,
   clearStaffPinAttempts,
+  peekStaffPinLock,
+  registerStaffPinFailure,
+  pinAttemptScope,
 } from '../src/server/staffPinSecurity.ts';
 
 const pin = '5837';
@@ -41,5 +44,62 @@ assert.ok(locked.retryAfterSeconds > 0, 'lock response should include a retry de
 await clearStaffPinAttempts(tenantId, employeeId);
 assert.equal((await consumeStaffPinAttempt(tenantId, employeeId)).allowed, true, 'successful login reset should clear the lock counter');
 await clearStaffPinAttempts(tenantId, employeeId);
+
+
+/* ------------------------------------------------------------------ */
+/* (١) المحاولة الصحيحة لا تستهلك العدّاد                              */
+/* ------------------------------------------------------------------ */
+{
+  const t = 'peek-test-' + randomBytes(8).toString('hex');
+  const e = 'emp-' + randomBytes(8).toString('hex');
+  for (let i = 0; i < 20; i++) {
+    assert.equal((await peekStaffPinLock(t, e)).allowed, true, 'peeking must never consume an attempt');
+  }
+  assert.equal((await peekStaffPinLock(t, e)).retryAfterSeconds, 0, 'no lock should be pending after peeks only');
+}
+
+/* ------------------------------------------------------------------ */
+/* (٢) القفل يُستهلك عند الفشل فقط، والخمسة تُقفل                       */
+/* ------------------------------------------------------------------ */
+{
+  const t = 'fail-test-' + randomBytes(8).toString('hex');
+  const e = 'emp-' + randomBytes(8).toString('hex');
+  for (let i = 0; i < 4; i++) {
+    const r = await registerStaffPinFailure(t, e);
+    assert.equal(r.locked, false, 'the first four failures must not lock the account');
+  }
+  const fifth = await registerStaffPinFailure(t, e);
+  assert.equal(fifth.locked, true, 'the fifth failure must lock the account');
+  assert.ok(fifth.retryAfterSeconds > 0, 'a locked account must report a retry delay');
+  assert.equal((await peekStaffPinLock(t, e)).allowed, false, 'a locked account must be blocked before verification');
+}
+
+/* ------------------------------------------------------------------ */
+/* (٣) عزل الأجهزة: جهاز آخر لا يُقفل بسبب محاولات جهاز أول             */
+/* ------------------------------------------------------------------ */
+{
+  const t = 'scope-test-' + randomBytes(8).toString('hex');
+  const e = 'emp-' + randomBytes(8).toString('hex');
+  const cashier = pinAttemptScope('10.1.1.1');
+  const owner = pinAttemptScope('10.2.2.2');
+  assert.notEqual(cashier, owner, 'different devices must produce different scopes');
+  assert.equal(pinAttemptScope(''), pinAttemptScope(null), 'missing IP must map to a stable scope');
+  for (let i = 0; i < 5; i++) await registerStaffPinFailure(t, e, cashier);
+  assert.equal((await peekStaffPinLock(t, e, cashier)).allowed, false, 'the offending device must be locked');
+  assert.equal((await peekStaffPinLock(t, e, owner)).allowed, true, 'another device must stay usable (no internal DoS)');
+  await clearStaffPinAttempts(t, e, cashier);
+}
+
+/* ------------------------------------------------------------------ */
+/* (٤) الرمز القديم الضعيف: يُقبل مرة واحدة ثم يُطلب تغييره             */
+/* ------------------------------------------------------------------ */
+{
+  const weakLegacy: any = { id: 'emp-weak', tenantId: 't1', name: 'كاشير', role: 'cashier', pin: '0000', isActive: true };
+  assert.equal(normalizeStaffPin(weakLegacy.pin), null, 'legacy weak PIN must be flagged as weak');
+  const strongLegacy: any = { id: 'emp-strong', tenantId: 't1', name: 'مالك', role: 'owner', pin: '5837', isActive: true };
+  assert.equal(normalizeStaffPin(strongLegacy.pin), '5837', 'a non-obvious legacy PIN must not be flagged');
+}
+
+console.log('PASS: peeking never locks, failures lock on the fifth attempt, per-device scope holds, and weak legacy PINs are detected');
 
 console.log('PASS: scrypt hashing, salt uniqueness, weak PIN rejection, legacy migration, and attempt lockout');

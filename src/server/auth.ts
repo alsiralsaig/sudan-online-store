@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { db } from './db.ts';
-import { verifyAndMigrateEmployeePin } from './staffPinSecurity.ts';
+import { normalizeStaffPin, verifyAndMigrateEmployeePin } from './staffPinSecurity.ts';
 import {
   adminRevision,
   merchantCodeHash,
@@ -261,14 +261,35 @@ export function listStaffForLogin(tenantId: string): { id: string; name: string;
     .map((e) => ({ id: e.id, name: e.name, role: e.role }));
 }
 
-/** يتحقق من رمز الموظف؛ ينقل الرمز القديم إلى scrypt بعد أول تحقق ناجح. */
-export function staffPinMatches(tenantId: string, employeeId: string, pin: unknown): { employee?: any; error?: 'EMPLOYEE_NOT_FOUND' | 'INVALID_PIN' } {
+/**
+ * يتحقق من رمز الموظف؛ ينقل الرمز القديم إلى scrypt بعد أول تحقق ناجح.
+ *
+ * `mustChangePin`: الرمز القديم (نص صريح) كان ضعيفاً أو من نمط مرفوض (`0000`،
+ * `1234`، متسلسل…). كان يُقبل للأبد لأن قواعد القوة تُطبَّق على الرموز الجديدة
+ * فقط. الآن: يُقبل هذا الرمز **مرة واحدة** للدخول، ثم يُطلب تغييره فوراً ولا
+ * يُقبل مرة أخرى حتى يُضبط رمز قوي من المالك.
+ */
+export function staffPinMatches(tenantId: string, employeeId: string, pin: unknown): {
+  employee?: any;
+  error?: 'EMPLOYEE_NOT_FOUND' | 'INVALID_PIN' | 'PIN_MUST_BE_CHANGED';
+  mustChangePin?: boolean;
+} {
   const employee = (db.getSchema().employees || []).find((e) => e.id === employeeId && e.tenantId === tenantId);
   if (!employee || employee.isActive === false) return { error: 'EMPLOYEE_NOT_FOUND' };
   const wasLegacy = !employee.pinHash && typeof employee.pin === 'string';
+  const legacyWeak = wasLegacy && !normalizeStaffPin(employee.pin);
+  if (employee.pinWasUsedOnce === true) {
+    return { error: 'PIN_MUST_BE_CHANGED' };
+  }
   if (!verifyAndMigrateEmployeePin(employee as any, pin)) return { error: 'INVALID_PIN' };
-  if (wasLegacy) db.commit();
-  return { employee };
+  if (legacyWeak) {
+    // يُحفظ العلم قبل إعادة التحميل، وإلا عاد الرمز الضعيف صالحاً للأبد.
+    (employee as any).pinWasUsedOnce = true;
+    db.commit();
+  } else if (wasLegacy) {
+    db.commit();
+  }
+  return { employee, mustChangePin: legacyWeak };
 }
 
 export function merchantCodeMatchesForLogin(inputCode: string): { tenant: any; hash: string } | null {

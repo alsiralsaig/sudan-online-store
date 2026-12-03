@@ -57,6 +57,12 @@ const ARABIC_ERRORS: Record<string, string> = {
   EMPLOYEE_NOT_FOUND: 'الموظف غير موجود في هذا المتجر.',
   OFFLINE_MODE: 'لا يوجد اتصال بالإنترنت.',
   UNAUTHORIZED: 'يلزم تسجيل الدخول أولاً.',
+  STAFF_SESSION_INVALID: 'انتهت جلسة الموظف — سجّل الدخول من جديد.',
+  STAFF_REVOKED: 'هذا الموظف غير مفعّل — راجع مالك المتجر.',
+  PIN_MUST_BE_CHANGED: 'رمزك السري ضعيف — يجب تغييره قبل الدخول مرة أخرى.',
+  PIN_TEMPORARILY_LOCKED: 'محاولات كثيرة خاطئة — انتظر قليلاً ثم حاول.',
+  AUTH_NOT_CONFIGURED: 'إعدادات الأمان غير مكتملة على الخادم — أبلغ الدعم.',
+  NOT_FOUND: 'المسار المطلوب غير موجود في هذه النسخة من الخادم.',
 };
 
 /**
@@ -401,8 +407,8 @@ class ApiClient {
     return this.request('/auth/staff/me');
   }
 
-  public async staffLogin(employeeId: string, pin: string): Promise<{ success: boolean; employee: { id: string; name: string; role: string } }> {
-    const res = await this.request<{ success: boolean; token?: string; employee: { id: string; name: string; role: string } }>(
+  public async staffLogin(employeeId: string, pin: string): Promise<{ success: boolean; mustChangePin?: boolean; employee: { id: string; name: string; role: string } }> {
+    const res = await this.request<{ success: boolean; token?: string; mustChangePin?: boolean; employee: { id: string; name: string; role: string } }>(
       '/auth/staff/login',
       { method: 'POST', body: JSON.stringify({ employeeId, pin }) }
     );

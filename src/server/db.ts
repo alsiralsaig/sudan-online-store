@@ -325,6 +325,9 @@ const INITIAL_EMPLOYEES: Employee[] = [
     role: 'owner',
     // Keep the legacy column in the inferred Postgres schema so migrations can write NULL and erase old plaintext values.
     pin: undefined,
+    // يُنشئ العمود في القاعدة: علم «استُخدم الرمز الضعيف مرة واحدة» يجب أن يُحفظ،
+    // وإلا عاد الرمز الضعيف صالحاً بعد كل إعادة تحميل للسجل.
+    pinWasUsedOnce: false,
     permissions: ['all'],
     maxDiscountPct: 50,
     isActive: true,

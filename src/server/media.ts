@@ -370,6 +370,27 @@ function cacheGet(id: string) {
   return hit;
 }
 
+/**
+ * يُسقط الملف من كاش الذاكرة (وأي نسخة مهيّأة للبثّ).
+ * بدونه: حذف صورة يمسح الصف من القاعدة لكن أول قراءة تالية تُرجعها من الكاش،
+ * فيبقى الإيصال/الصورة «موجوداً» بعد حذفه — وهذا ما كشفه CI.
+ */
+function cacheDrop(id: string) {
+  const existing = mediaCache.get(id);
+  if (existing) {
+    mediaCacheBytes -= existing.data.length;
+    mediaCache.delete(id);
+  }
+  cacheBytesDrop(id);
+}
+function cacheBytesDrop(id: string) {
+  const streamed = streamCache.get(id);
+  if (streamed) {
+    streamCacheBytes -= streamed.length;
+    streamCache.delete(id);
+  }
+}
+
 function cachePut(id: string, value: { mime: string; data: Buffer; bytes: number }) {
   if (value.data.length > MEDIA_CACHE_MAX_ITEM) return;
   const existing = mediaCache.get(id);
@@ -523,6 +544,8 @@ export function buildMediaResponse(
 export async function deleteMedia(id: string): Promise<boolean> {
   await ensureMediaTable();
   const { rowCount } = await query(`DELETE FROM ${TABLE} WHERE id = $1`, [id]);
+  // الحذف من القاعدة وحده لا يكفي: الكاش كان يُرجع الملف بعد حذفه.
+  cacheDrop(id);
   return (rowCount ?? 0) > 0;
 }
 

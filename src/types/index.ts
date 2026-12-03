@@ -138,6 +138,8 @@ export interface Employee {
   pinHash?: string;
   pinVersion?: number;
   pinUpdatedAt?: string;
+  /** هل استُخدم الرمز القديم الضعيف مرة واحدة (يُمنع بعدها حتى يُغيَّر)؟ */
+  pinWasUsedOnce?: boolean;
   permissions: string[];
   maxDiscountPct: number;
   isActive: boolean;
