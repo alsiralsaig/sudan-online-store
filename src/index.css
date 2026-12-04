@@ -498,6 +498,19 @@ textarea::placeholder {
 [data-theme='dark'] .super-admin-shell .bg-rose-50 *,
 [data-theme='dark'] .super-admin-shell .bg-rose-100 * { color: #ffe4e6 !important; }
 
+/* شريحة VIP غير المفعّلة داخل جدول المتاجر — سطوع كافٍ على أي ثيم */
+[data-theme='dark'] .super-admin-shell .vip-off-chip {
+  background-color: #1e293b !important;
+  border-color: #475569 !important;
+  color: #e2e8f0 !important;
+}
+[data-theme='light'] .super-admin-shell .vip-off-chip,
+[data-theme='medium'] .super-admin-shell .vip-off-chip {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+
 /* الحالات الفارغة: كل بطاقة «لا يوجد …» داخل الإدارة بلا خلفية بيضاء لامعة */
 [data-theme='dark'] .super-admin-shell .empty-state {
   background-color: #0b1220 !important;
@@ -541,4 +554,60 @@ textarea::placeholder {
   #sanad-inline-print th,
   #sanad-inline-print td { border: 1px solid #cbd5e1 !important; padding: 4px 5px !important; }
   @page { size: A4; margin: 8mm; }
+}
+
+/* =========================================================================
+   الوضع الليلي — الطبقة الشاملة (Contrast v2)
+   -------------------------------------------------------------------------
+   الشكوى المتكررة: «الكتابة ما بتظهر في الوضع الليلي في كم حتة». السبب أن
+   المكوّنات تستخدم درجات فاتحة متعمّدة (bg-white / bg-slate-50 / bg-sky-50…)
+   داخل شاشة داكنة، فتظهر مستطيلات بيضاء ونص فاتح فوقها. هنا نعكس القاعدة:
+   أي سطح فاتح داخل أي واجهة داكنة (التاجر/المنصة/الجمهور) يصبح داكناً،
+   وأي نص داخل هذه الأسطح يصبح فاتحاً — بلا استثناءات.
+   ========================================================================= */
+[data-theme="dark"] .merchant-shell .bg-white,
+[data-theme="dark"] .merchant-shell .bg-slate-50,
+[data-theme="dark"] .merchant-shell .bg-slate-100,
+[data-theme="dark"] .super-admin-shell .bg-white,
+[data-theme="dark"] .super-admin-shell .bg-slate-50,
+[data-theme="dark"] .super-admin-shell .bg-slate-100,
+[data-theme="dark"] .client-shell .bg-white,
+[data-theme="dark"] .client-shell .bg-slate-50,
+[data-theme="dark"] .client-shell .bg-slate-100 {
+  background-color: #0f172a !important;
+  border-color: #1e293b !important;
+  color: #e2e8f0 !important;
+}
+
+/* كل نص منخفض التباين داخل الواجهات الداكنة → فاتح */
+[data-theme="dark"] .merchant-shell .text-slate-300,
+[data-theme="dark"] .merchant-shell .text-slate-400,
+[data-theme="dark"] .merchant-shell .text-slate-500,
+[data-theme="dark"] .super-admin-shell .text-slate-300,
+[data-theme="dark"] .super-admin-shell .text-slate-400,
+[data-theme="dark"] .super-admin-shell .text-slate-500,
+[data-theme="dark"] .client-shell .text-slate-300,
+[data-theme="dark"] .client-shell .text-slate-400,
+[data-theme="dark"] .client-shell .text-slate-500 {
+  color: #cbd5e1 !important;
+}
+
+/* الأزرار الرمادية الفاتحة (bg-slate-100) صارت داكنة بنص فاتح */
+[data-theme="dark"] .super-admin-shell button.bg-slate-100,
+[data-theme="dark"] .super-admin-shell .bg-slate-100.text-slate-700,
+[data-theme="dark"] .client-shell button.bg-slate-100 {
+  background-color: #334155 !important;
+  color: #f8fafc !important;
+  border-color: #475569 !important;
+}
+
+/* أي <pre>/<textarea>/<code> فاتح داخل شاشة داكنة (رسائل الكود والترحيب) */
+[data-theme="dark"] .super-admin-shell pre,
+[data-theme="dark"] .super-admin-shell textarea,
+[data-theme="dark"] .super-admin-shell code,
+[data-theme="dark"] .merchant-shell pre,
+[data-theme="dark"] .merchant-shell textarea {
+  background-color: #0b1220 !important;
+  color: #e2e8f0 !important;
+  border-color: #1e293b !important;
 }
