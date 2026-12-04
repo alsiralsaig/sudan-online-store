@@ -458,6 +458,53 @@ textarea::placeholder {
 [data-theme='dark'] .super-admin-shell .bg-white .text-slate-800,
 [data-theme='dark'] .super-admin-shell .bg-white .text-slate-900 { color: #e2e8f0 !important; }
 
+/* =========================================================================
+   الوضع الليلي — لوحة المنصة المركزية (super-admin)
+   -------------------------------------------------------------------------
+   الشكوى (لقطات 2026-12-04): المربّع التوضيحي والشريط المصاحب باهتان لأن
+   الدرجات الفاتحة تُستعمل فوق خلفية داكنة ثم تُعطَّل ألوانها بقواعد النص.
+   الحدّ الأدنى المضمون: كل نص رمادي داخل الشاشة يصير فاتحاً، والأسطح
+   الفاتحة المتعمّدة (bg-slate-50 وما شابه) تصير داكنة بنص فاتح.
+   ========================================================================= */
+[data-theme='dark'] .super-admin-shell { color: #e2e8f0; }
+[data-theme='dark'] .super-admin-shell .text-slate-900,
+[data-theme='dark'] .super-admin-shell .text-slate-800,
+[data-theme='dark'] .super-admin-shell .text-slate-700,
+[data-theme='dark'] .super-admin-shell .text-slate-600 { color: #e2e8f0 !important; }
+[data-theme='dark'] .super-admin-shell .text-slate-500,
+[data-theme='dark'] .super-admin-shell .text-slate-400 { color: #94a3b8 !important; }
+[data-theme='dark'] .super-admin-shell .bg-slate-50,
+[data-theme='dark'] .super-admin-shell .bg-slate-100 { background-color: #0b1220 !important; }
+[data-theme='dark'] .super-admin-shell .border-slate-100,
+[data-theme='dark'] .super-admin-shell .border-slate-200,
+[data-theme='dark'] .super-admin-shell .border-slate-300 { border-color: #1e293b !important; }
+[data-theme='dark'] .super-admin-shell svg { color: #38bdf8; }
+/* بطاقات ملوّنة فاتحة (أخضر/أزرق/أصفر/وردي) — خلفيات داكنة متوافقة */
+[data-theme='dark'] .super-admin-shell .bg-emerald-50,
+[data-theme='dark'] .super-admin-shell .bg-emerald-100 { background-color: #062e24 !important; }
+[data-theme='dark'] .super-admin-shell .bg-sky-50,
+[data-theme='dark'] .super-admin-shell .bg-sky-100 { background-color: #0b2740 !important; }
+[data-theme='dark'] .super-admin-shell .bg-amber-50,
+[data-theme='dark'] .super-admin-shell .bg-amber-100 { background-color: #3a2606 !important; }
+[data-theme='dark'] .super-admin-shell .bg-rose-50,
+[data-theme='dark'] .super-admin-shell .bg-rose-100 { background-color: #3b0d14 !important; }
+/* ونصّها فاتح واضح */
+[data-theme='dark'] .super-admin-shell .bg-emerald-50 *,
+[data-theme='dark'] .super-admin-shell .bg-emerald-100 * { color: #d1fae5 !important; }
+[data-theme='dark'] .super-admin-shell .bg-sky-50 *,
+[data-theme='dark'] .super-admin-shell .bg-sky-100 * { color: #e0f2fe !important; }
+[data-theme='dark'] .super-admin-shell .bg-amber-50 *,
+[data-theme='dark'] .super-admin-shell .bg-amber-100 * { color: #fef3c7 !important; }
+[data-theme='dark'] .super-admin-shell .bg-rose-50 *,
+[data-theme='dark'] .super-admin-shell .bg-rose-100 * { color: #ffe4e6 !important; }
+
+/* الحالات الفارغة: كل بطاقة «لا يوجد …» داخل الإدارة بلا خلفية بيضاء لامعة */
+[data-theme='dark'] .super-admin-shell .empty-state {
+  background-color: #0b1220 !important;
+  border-color: #1e293b !important;
+  color: #cbd5e1 !important;
+}
+
 /* ==========================================================================
    طباعة الفاتورة من داخل الصفحة (بديل نافذة الطباعة على الجوال)
    --------------------------------------------------------------------------

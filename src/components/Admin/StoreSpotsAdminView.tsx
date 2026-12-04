@@ -74,7 +74,7 @@ export const StoreSpotsAdminView: React.FC = () => {
       {loading ? (
         <div className="flex items-center gap-2 text-[12px] text-slate-500 py-4"><Loader2 className="w-4 h-4 animate-spin" /> جارٍ التحميل…</div>
       ) : visible.length === 0 ? (
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-center text-[12px] text-slate-600">
+        <div className="empty-state rounded-xl bg-slate-50 border border-slate-200 p-4 text-center text-[12px] text-slate-600">
           لا طلبات {filter === 'pending' ? 'قيد المراجعة' : ''} — المتاجر تطلب الظهور من تطبيقها.
         </div>
       ) : (
