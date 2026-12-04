@@ -55,6 +55,7 @@ const MERCHANT_NAV: { id: string; label: string }[] = [
   { id: 'currencies', label: 'العملات والصرف (6 عملات)' },
   { id: 'store_orders', label: 'طلبات المتجر الإلكتروني' },
   { id: 'my_ads', label: 'إعلاناتي' },
+  { id: 'promotions', label: 'عروضي' },
   { id: 'kitchen', label: 'شاشة المطبخ (KDS)' },
   { id: 'store_profile', label: 'بيانات المتجر والتواصل' },
   { id: 'subscription', label: 'الاشتراك والباقات' },
