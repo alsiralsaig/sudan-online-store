@@ -27,7 +27,6 @@ import {
   Package,
   Stethoscope,
   Play,
-  X,
 } from 'lucide-react';
 import { NotificationBell } from '../../components/Common/NotificationBell.tsx';
 import { SanadLogo } from '../../components/Common/SanadLogo.tsx';
@@ -135,8 +134,6 @@ export const ClientMarketHomeView: React.FC<ClientMarketHomeViewProps> = ({
   const [currentBannerIndex, setCurrentBannerIndex] = useState(0);
   const [rotationTick, setRotationTick] = useState(0);
   const [sectionsOpen, setSectionsOpen] = useState(false);
-  /** شرح الفرق بين الشريطين — يفتحه زر «كيف أظهر متجري؟» */
-  const [stripHelpOpen, setStripHelpOpen] = useState(false);
   const [tenantModalOpen, setTenantModalOpen] = useState(false);
   const [vipIndex, setVipIndex] = useState(0);
   /**
@@ -443,22 +440,7 @@ export const ClientMarketHomeView: React.FC<ClientMarketHomeViewProps> = ({
       <div className="max-w-md md:max-w-4xl mx-auto px-3 sm:px-4 py-3 space-y-3">
         {/* One-time invitation to allow phone notifications (drives real push) */}
 
-        {/*
-          * الشريط الرفيع (فوق) = **متاجر بأسمائها** — اشتراك ظهور مستقل تديره
-          * الإدارة، وليس فيه منتجات إطلاقاً — لا يُخلط مع الشريط العريض
-          * تحته الذي يعرض منتجات المتاجر VIP تلقائياً.
-        */}
-        <div className="flex items-center justify-between px-1 -mb-1">
-          <span className="text-[10px] font-bold text-slate-600">متاجر مشتركة في الظهور</span>
-          <button
-            type="button"
-            onClick={() => setStripHelpOpen(true)}
-            className="text-[9.5px] font-bold text-emerald-700 underline-offset-2 hover:underline"
-          >
-            كيف أظهر متجري؟
-          </button>
-        </div>
-
+        {/* الشريط الرفيع — بانرات المتاجر المشتركة (بلا عنوان أو شرح) */}
         {/* ---------------- Banner (photo-led, sliding like the reference) -- */}
         <SlideStrip
           containerRef={heroRef}
@@ -528,16 +510,7 @@ export const ClientMarketHomeView: React.FC<ClientMarketHomeViewProps> = ({
           </button>
         </div>
 
-        {/*
-          * الشريطان مختلفان في المعنى — والتاجر كان لا يعرف أيّهما يعرض إعلانه:
-          *   الرفيع (فوق)  = متاجر بأسمائها — اشتراك ظهور بإدارة سند.
-          *   العريض (تحته) = صور منتجات المتاجر VIP — تلقائي من معروضاتهم.
-        */}
-        <div className="flex items-center justify-between px-1 -mb-1">
-          <span className="text-[10px] font-bold text-slate-500">منتجات المتاجر VIP</span>
-          <span className="text-[9.5px] text-slate-400">تظهر تلقائياً من معروضات المتاجر المميّزة</span>
-        </div>
-
+        {/* الشريط العريض = منتجات المتاجر VIP (تلقائي، بلا عنوان) */}
         {/* ---------------- VIP showcase (sliding, same size) ------------ */}
         <SlideStrip
           index={vipIndex}
@@ -812,59 +785,6 @@ export const ClientMarketHomeView: React.FC<ClientMarketHomeViewProps> = ({
         source="client"
       />
 
-      {/*
-        * توضيح الشريطين — كان الزبون/التاجر لا يعرف أيّهما يعرض ماذا.
-        * الرفيع: متاجر بأسمائها باشتراك تديره سند (لا منتجات).
-        * العريض: منتجات المتاجر VIP تلقائياً (لا يُدار يدوياً).
-      */}
-      {stripHelpOpen && (
-        <div
-          className="fixed inset-0 z-[70] bg-slate-950/60 flex items-end sm:items-center justify-center p-3"
-          onClick={() => setStripHelpOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl bg-white p-4 space-y-3"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="text-[15px] font-black text-slate-900">الشريطان — ما الفرق؟</h3>
-              <button
-                type="button"
-                onClick={() => setStripHelpOpen(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
-                aria-label="إغلاق"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 p-2.5 space-y-1">
-              <p className="text-[12px] font-black text-slate-900">الشريط العلوي (الرفيع)</p>
-              <p className="text-[11.5px] text-slate-600 leading-relaxed">
-                يظهر فيه <strong>اسم متجرك</strong> وبانر المتجر فقط — بلا منتجات. الظهور
-                باشتراك شهري/ربع سنوي تطلبه من تطبيق التاجر وترفع إثبات الدفع، وتعتمده
-                إدارة سند. لا يظهر البانر للجمهور قبل الاعتماد ولا بعد انتهاء الاشتراك.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 space-y-1">
-              <p className="text-[12px] font-black text-amber-950">الشريط العريض (تحته)</p>
-              <p className="text-[11.5px] text-amber-900 leading-relaxed">
-                يعرض صور <strong>منتجات المتاجر VIP</strong> تلقائياً من المعروضات —
-                لا يُدار يدوياً ولا يُشترى.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setStripHelpOpen(false)}
-              className="w-full rounded-xl bg-emerald-600 text-white py-2.5 text-[12.5px] font-black active:scale-[0.99]"
-            >
-              فهمت
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
