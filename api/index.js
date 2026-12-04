@@ -14857,16 +14857,28 @@ apiRouter.get("/merchant/store-spot", merchantAuthMiddleware, (req, res) => {
   const tenantId = req.tenantId;
   const banner = db.getMarketBannersForTenant(tenantId)[0] || null;
   const history = db.getSchema().storeSpotPayments.filter((p) => p.tenantId === tenantId).slice(0, 20);
+  const tenant = db.getTenant(tenantId);
   res.json({
     banner: banner ? {
       id: banner.id,
       title: banner.title,
+      subtitle: banner.subtitle || "",
       imageUrl: banner.imageUrl,
       linkUrl: banner.linkUrl,
       active: banner.active,
       placement: banner.placement || "stores",
       subscription: banner.subscription || null
     } : null,
+    /*
+     * اقتراحات جاهزة للتاجر: اسم المتجر كما هو في السجل، وشعاره إن وُجد،
+     * ورابط صفحته. القرار النهائي للإدارة، لكن التاجر لا يبدأ من صفر.
+     */
+    suggestion: {
+      title: tenant?.tradeName || tenant?.name || "",
+      subtitle: tenant?.city ? `\u0645\u062A\u062C\u0631 \u0641\u064A ${tenant.city} \u2014 \u0639\u0644\u0649 \u0633\u0646\u062F` : "\u0645\u062A\u062C\u0631 \u0639\u0644\u0649 \u0633\u0646\u062F",
+      imageUrl: String(tenant?.logoUrl || tenant?.logo || "").trim(),
+      linkUrl: tenant?.slug ? `/store/${tenant.slug}` : ""
+    },
     history,
     plans: SPOT_PLANS
   });
@@ -14877,6 +14889,9 @@ apiRouter.post("/merchant/store-spot/subscribe", merchantAuthMiddleware, async (
   if (!plan) return res.status(400).json({ error: "PLAN_REQUIRED", message: "\u0627\u062E\u062A\u0631 \u0628\u0627\u0642\u0629 \u0638\u0647\u0648\u0631 \u0635\u062D\u064A\u062D\u0629." });
   const paymentRef = String(req.body?.paymentRef || "").trim();
   const slipUrl = String(req.body?.slipUrl || "").trim();
+  const spotTitle = String(req.body?.title || "").trim().slice(0, 60);
+  const spotSubtitle = String(req.body?.subtitle || "").trim().slice(0, 80);
+  const spotImage = String(req.body?.imageUrl || "").trim();
   if (!paymentRef && !slipUrl) {
     return res.status(400).json({
       error: "PROOF_REQUIRED",
@@ -14889,9 +14904,9 @@ apiRouter.post("/merchant/store-spot/subscribe", merchantAuthMiddleware, async (
   let banner = banners[0];
   if (!banner) {
     banner = db.createMarketBanner({
-      title: tenant.tradeName || tenant.name,
-      subtitle: "\u0645\u062A\u062C\u0631 \u0639\u0644\u0649 \u0633\u0646\u062F",
-      imageUrl: String(req.body?.imageUrl || "").trim() || "/icons/sanad-icon-512.png",
+      title: spotTitle || tenant.tradeName || tenant.name,
+      subtitle: spotSubtitle || "\u0645\u062A\u062C\u0631 \u0639\u0644\u0649 \u0633\u0646\u062F",
+      imageUrl: spotImage || "/icons/sanad-icon-512.png",
       linkUrl: `/store/${tenant.slug}`,
       advertiserName: tenant.tradeName || tenant.name,
       advertiserTenantId: tenantId,
@@ -14910,7 +14925,11 @@ apiRouter.post("/merchant/store-spot/subscribe", merchantAuthMiddleware, async (
     paymentRef: paymentRef || "\u0628\u062F\u0648\u0646 \u0645\u0631\u062C\u0639 \u2014 \u0635\u0648\u0631\u0629 \u0627\u0644\u0625\u0634\u0639\u0627\u0631",
     slipUrl,
     status: "pending_review",
-    submittedAt: (/* @__PURE__ */ new Date()).toISOString()
+    submittedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    /* ما طلبه التاجر لعرضه — يُطبَّق على البانر عند الاعتماد فقط */
+    title: spotTitle,
+    subtitle: spotSubtitle,
+    imageUrl: spotImage
   };
   db.getSchema().storeSpotPayments.unshift(record);
   const prev = banner.subscription;
@@ -14978,6 +14997,9 @@ apiRouter.post("/admin/store-spots/:id/review", adminAuthMiddleware, (req, res) 
       };
       banner.active = true;
       banner.placement = "stores";
+      if (payment.title) banner.title = payment.title;
+      if (payment.subtitle) banner.subtitle = payment.subtitle;
+      if (payment.imageUrl) banner.imageUrl = payment.imageUrl;
     }
     db.commit();
     db.logAudit({
