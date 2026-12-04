@@ -58,20 +58,27 @@ export const MediaAuditView: React.FC = () => {
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4" dir="rtl">
-      <div className="flex items-center gap-3">
-        <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center">
-          <ShieldCheck className="w-6 h-6" />
-        </div>
-        <div className="flex-1">
-          <h2 className="text-[16px] font-black text-slate-900">تدقيق إيصالات الدفع</h2>
-          <p className="text-[12px] text-slate-500">
-            يكشف أي إيصال دفع خاص ما زال له رابط عام. قراءة فقط — لا يحذف ولا يعدّل شيئاً.
-          </p>
+      {/*
+        * على الجوال: الأيقونة والعنوان في صف، والزر تحتهما بعرض كامل.
+        * كان الثلاثة في صف واحد فيبقى للنص عمود بعرض حرف واحد، فيُكسر
+        * العنوان كلمة فوق كلمة ويتحول الوصف إلى خيط طويل (شاشة ٣٦٠px).
+        */}
+      <div className="space-y-3">
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 shrink-0 rounded-2xl bg-emerald-600 text-white flex items-center justify-center">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[16px] font-black text-slate-900 leading-tight">تدقيق إيصالات الدفع</h2>
+            <p className="text-[12px] text-slate-500 leading-relaxed">
+              يكشف أي إيصال دفع خاص ما زال له رابط عام. قراءة فقط — لا يحذف ولا يعدّل شيئاً.
+            </p>
+          </div>
         </div>
         <button
           onClick={run}
           disabled={busy}
-          className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[13px] font-bold px-4 py-2.5 flex items-center gap-2"
+          className="w-full sm:w-auto sm:ms-auto rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[13px] font-bold px-4 py-2.5 flex items-center justify-center gap-2"
         >
           <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
           {busy ? 'جارٍ الفحص…' : 'افحص الآن'}
@@ -86,7 +93,7 @@ export const MediaAuditView: React.FC = () => {
 
       {data && (
         <>
-          <div className={`rounded-xl p-3 text-[13px] font-bold flex items-center gap-2 ${
+          <div className={`rounded-xl p-3 text-[13px] font-bold flex items-start gap-2 leading-relaxed ${
             data.ok ? 'bg-emerald-50 text-emerald-800 border border-emerald-300' : 'bg-amber-50 text-amber-900 border border-amber-300'
           }`}>
             {data.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
@@ -102,6 +109,7 @@ export const MediaAuditView: React.FC = () => {
 
           {!!data.sample?.length && (
             <div className="rounded-xl border border-slate-200 overflow-hidden">
+              <div className="overflow-x-auto">
               <div className="bg-slate-50 px-3 py-2 text-[12px] font-bold text-slate-700">أول {data.sample.length} إيصالاً يحتاج إبطالاً</div>
               <table className="w-full text-[11px]">
                 <thead className="bg-white text-slate-500">
@@ -118,6 +126,7 @@ export const MediaAuditView: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </>
