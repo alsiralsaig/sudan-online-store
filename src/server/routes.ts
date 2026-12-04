@@ -8924,11 +8924,34 @@ const bannersForRequestTenant = (req: Request) => {
      • التاجر يطلب الاشتراك ويرفع رقم العملية/صورة الإشعار (نمط اشتراك المنصة).
      • الإدارة وحدها تعتمد أو ترفض، ومنها أيضاً تعديل/إيقاف/حذف أي بانر.
    ========================================================================= */
+/*
+ * باقات الظهور. القرار (المستخدم 2026-12-04): **الباقة الأعلى تتقدّم في الترتيب**.
+ * sortOrder: ١ = أعلى الشريط. يمكن للإدارة تجاوزه يدوياً من شاشة البانرات.
+ */
 const SPOT_PLANS = [
-  { id: 'spot_week', label: 'أسبوع', days: 7, priceSdg: 2500 },
-  { id: 'spot_month', label: 'شهر', days: 30, priceSdg: 8000 },
-  { id: 'spot_quarter', label: '٣ أشهر', days: 90, priceSdg: 21000 },
+  { id: 'spot_week', label: 'أسبوع', days: 7, priceSdg: 2500, rank: 3 },
+  { id: 'spot_month', label: 'شهر', days: 30, priceSdg: 8000, rank: 2 },
+  { id: 'spot_quarter', label: '٣ أشهر', days: 90, priceSdg: 21000, rank: 1 },
 ] as const;
+
+/**
+ * هل اشتراك منصة سند نفسه ساري؟ (قرار المستخدم: لا يُسمح بطلب الظهور إلا
+ * لمن باقة سند الخاصة به سارية). بانرات الإدارة القديمة لا تتأثر بهذا الشرط.
+ */
+const tenantPlatformSubscriptionOk = (tenant: any): { ok: boolean; expiresAt: string | null; reason?: string } => {
+  const raw = tenant?.subscriptionExpiresAt;
+  if (!raw) return { ok: true, expiresAt: null }; // متجر بلا تاريخ = يعمل بلا قيود (سياسة المنصة)
+  const t = new Date(raw).getTime();
+  if (!Number.isFinite(t)) return { ok: true, expiresAt: null };
+  if (t <= Date.now()) {
+    return {
+      ok: false,
+      expiresAt: new Date(t).toISOString(),
+      reason: 'باقة سند لمتجرك منتهية — جدّد اشتراك المنصة أولاً ثم اطلب الظهور.',
+    };
+  }
+  return { ok: true, expiresAt: new Date(t).toISOString() };
+};
 
 apiRouter.get('/merchant/store-spot/plans', (_req, res) => {
   res.json({ plans: SPOT_PLANS, currency: 'SDG' });
@@ -8959,6 +8982,8 @@ apiRouter.get('/merchant/store-spot', merchantAuthMiddleware, (req, res) => {
      * اقتراحات جاهزة للتاجر: اسم المتجر كما هو في السجل، وشعاره إن وُجد،
      * ورابط صفحته. القرار النهائي للإدارة، لكن التاجر لا يبدأ من صفر.
      */
+    /** أهلية الظهور: باقة المنصة سارية؟ */
+    eligibility: tenantPlatformSubscriptionOk(tenant),
     suggestion: {
       title: tenant?.tradeName || tenant?.name || '',
       subtitle: tenant?.city ? `متجر في ${tenant.city} — على سند` : 'متجر على سند',
@@ -8989,6 +9014,12 @@ apiRouter.post('/merchant/store-spot/subscribe', merchantAuthMiddleware, async (
   }
   const tenant = db.getTenant(tenantId);
   if (!tenant) return res.status(404).json({ error: 'TENANT_NOT_FOUND', message: 'المتجر غير موجود.' });
+
+  /* شرط الأهلية: باقة المنصة سارية (قرار المستخدم) */
+  const eligibility = tenantPlatformSubscriptionOk(tenant);
+  if (!eligibility.ok) {
+    return res.status(403).json({ error: 'PLATFORM_SUBSCRIPTION_REQUIRED', message: eligibility.reason });
+  }
 
   /* بانر المتجر: نستخدم الموجود أو ننشئ واحداً باسمه */
   const banners = db.getMarketBannersForTenant(tenantId);
@@ -9099,6 +9130,13 @@ apiRouter.post('/admin/store-spots/:id/review', adminAuthMiddleware, (req, res) 
       } as any;
       banner.active = true;
       banner.placement = 'stores';
+      /*
+       * قرار المستخدم: الباقة الأعلى تتقدّم. الترتيب = رتبة الباقة (١ للأعلى)
+       * + إزاحة صغيرة حسب وقت الاعتماد حتى لا تتعادل بانرات الباقة نفسها.
+       * تستطيع الإدارة تجاوز الترتيب يدوياً من شاشة «بانرات السوق» لاحقاً.
+       */
+      const planRank = SPOT_PLANS.find((p) => p.id === payment.planId)?.rank ?? 9;
+      banner.sortOrder = planRank;
       /* شكل الظهور الذي طلبه التاجر (الإدارة وافقت عليه بالاعتماد) */
       if (payment.title) banner.title = payment.title;
       if (payment.subtitle) banner.subtitle = payment.subtitle;

@@ -18,6 +18,8 @@ export const StoreSpotSubscriptionCard: React.FC = () => {
   const [sub, setSub] = useState<any>(null);
   const [banner, setBanner] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
+  /** أهلية الظهور: باقة سند نفسها يجب أن تكون سارية */
+  const [eligibility, setEligibility] = useState<{ ok: boolean; expiresAt: string | null; reason?: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [planId, setPlanId] = useState('');
@@ -41,6 +43,7 @@ export const StoreSpotSubscriptionCard: React.FC = () => {
       setBanner(res.banner || null);
       setSub(res.banner?.subscription || null);
       setHistory(res.history || []);
+      setEligibility((res as any).eligibility || null);
       const sug = (res as any).suggestion || {};
       /* نبدأ من المقترح (اسم المتجر/شعاره) — ويبقى قابلاً للتعديل */
       setSpotTitle((prev) => prev || res.banner?.title || sug.title || '');
@@ -207,6 +210,17 @@ export const StoreSpotSubscriptionCard: React.FC = () => {
             <p className="text-[9.5px] text-slate-500">يظهر الاسم والصورة بعد اعتماد الإدارة فقط.</p>
           </div>
 
+          {eligibility && eligibility.ok === false && (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 p-2.5 text-[11.5px] font-bold text-rose-900 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                {eligibility.reason || 'باقة سند لمتجرك منتهية.'}
+                <br />
+                <span className="font-normal text-[10.5px]">جدّد باقة المنصة من شاشة الاشتراك، ثم اطلب الظهور.</span>
+              </span>
+            </div>
+          )}
+
           {/* اختيار باقة */}
           <div className="grid grid-cols-3 gap-1.5">
             {plans.map((p) => (
@@ -219,6 +233,9 @@ export const StoreSpotSubscriptionCard: React.FC = () => {
               >
                 <span className="block text-[11px] font-black text-slate-900">{p.label}</span>
                 <span className="block text-[10px] text-slate-600">{p.priceSdg.toLocaleString('en-US')} ج.س</span>
+                <span className="block text-[9px] text-emerald-700 font-bold">
+                  {(p as any).rank === 1 ? 'أعلى ترتيب' : (p as any).rank === 2 ? 'ترتيب أعلى' : 'ترتيب أساسي'}
+                </span>
               </button>
             ))}
           </div>
@@ -238,7 +255,7 @@ export const StoreSpotSubscriptionCard: React.FC = () => {
           />
           <button
             onClick={submit}
-            disabled={busy}
+            disabled={busy || (eligibility ? eligibility.ok === false : false)}
             className="w-full rounded-xl bg-amber-600 text-white py-2.5 text-[12.5px] font-black flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Crown className="w-4 h-4" />}
