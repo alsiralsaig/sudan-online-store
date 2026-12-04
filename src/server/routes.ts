@@ -8884,6 +8884,51 @@ const bannersForRequestTenant = (req: Request) => {
  * الأمان: `merchantAuthMiddleware` + التحقق أن البانر يخص نفس `tenantId`.
  * البانرات العامة (بلا مالك) تبقى للإدارة وحدها.
  */
+/**
+ * إنشاء بانر من تطبيق التاجر (طلب المستخدم 2026-12-04: «ممكن يديرها بنفسه»).
+ * البانر يُنسب تلقائياً لمتجره (advertiserTenantId) فيظهر في أعلى واجهة
+ * الجمهور، ويبقى قابلاً للتعديل/الإخفاء/الحذف من نفس الشاشة.
+ * الحد: ٥ بانرات نشطة لكل متجر — حمايةً للواجهة من الإغراق.
+ */
+apiRouter.post('/merchant/market-banners', merchantAuthMiddleware, (req, res) => {
+  const tenantId = (req as AuthenticatedRequest).tenantId;
+  const mine = db.getMarketBannersForTenant(tenantId);
+  if (mine.length >= 5) {
+    return res.status(400).json({
+      error: 'TOO_MANY_BANNERS',
+      message: 'لديك ٥ بانرات بالفعل — احذف أو أخفِ واحداً قبل إضافة جديد.',
+    });
+  }
+  const { title, subtitle, imageUrl, linkUrl } = req.body || {};
+  if (!title || String(title).trim().length < 3) {
+    return res.status(400).json({ error: 'TITLE_REQUIRED', message: 'عنوان البانر مطلوب (٣ أحرف على الأقل).' });
+  }
+  if (!imageUrl || !String(imageUrl).trim()) {
+    return res.status(400).json({ error: 'IMAGE_REQUIRED', message: 'أضف صورة للبانر.' });
+  }
+  const tenant = db.getSchema().tenants.find((t) => t.id === tenantId);
+  const banner = db.createMarketBanner({
+    title: String(title).trim(),
+    subtitle: subtitle ? String(subtitle).trim() : undefined,
+    imageUrl: String(imageUrl).trim(),
+    linkUrl: linkUrl ? String(linkUrl).trim() : undefined,
+    advertiserName: tenant?.tradeName || tenant?.name || 'متجر',
+    advertiserTenantId: tenantId,
+    active: true,
+    sortOrder: db.getMarketBanners().length + 1,
+  } as any);
+  db.logAudit({
+    tenantId,
+    actorId: (req as AuthenticatedRequest).actorId || 'merchant',
+    actorName: (req as any).actorName || 'التاجر',
+    action: 'CREATE_MARKET_BANNER',
+    entity: 'MarketBanner',
+    entityId: banner.id,
+    details: `أنشأ التاجر بانر واجهة «${banner.title}»`,
+  });
+  res.json({ success: true, banner });
+});
+
 apiRouter.put('/merchant/market-banners/:id', merchantAuthMiddleware, (req, res) => {
   const tenantId = (req as AuthenticatedRequest).tenantId;
   const mine = db.getMarketBannersForTenant(tenantId).find((b) => b.id === req.params.id);

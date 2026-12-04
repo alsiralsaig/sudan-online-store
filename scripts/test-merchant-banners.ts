@@ -147,6 +147,32 @@ try {
     ok('حذفه مرة ثانية → 404', again.status === 404, again.status);
   }
 
+  console.log('\n٧. التاجر ينشئ بانره بنفسه');
+  {
+    const made = await call('/merchant/market-banners', 'POST', {
+      title: 'بانر جديد من التاجر',
+      subtitle: 'خصم 20%',
+      imageUrl: '/icons/sanad-icon-512.png',
+    }, token);
+    ok('POST → 200', made.status === 200, made.body);
+    ok('البانر منسوب لمتجره', made.body?.banner?.advertiserTenantId === tenantA.id, made.body?.banner?.advertiserTenantId);
+    const pub = await call('/market-banners');
+    const ids = (pub.body?.banners || []).map((b: any) => b.id);
+    ok('يظهر فوراً في واجهة الجمهور', ids.includes(made.body?.banner?.id), ids.length);
+
+    const bad = await call('/merchant/market-banners', 'POST', { title: 'ا', imageUrl: 'x' }, token);
+    ok('عنوان قصير → 400', bad.status === 400, bad.status);
+    const noImg = await call('/merchant/market-banners', 'POST', { title: 'عنوان سليم' }, token);
+    ok('بلا صورة → 400', noImg.status === 400, noImg.status);
+
+    /* الحد ٥ بانرات */
+    for (let i = 0; i < 4; i++) {
+      await call('/merchant/market-banners', 'POST', { title: `بانر رقم ${i + 2}`, imageUrl: '/icons/sanad-icon-192.png' }, token);
+    }
+    const sixth = await call('/merchant/market-banners', 'POST', { title: 'بانر زائد', imageUrl: '/icons/sanad-icon-192.png' }, token);
+    ok('البانر السادس مرفوض (الحد ٥)', sixth.status === 400 && sixth.body?.error === 'TOO_MANY_BANNERS', sixth.body);
+  }
+
   console.log(`\n🎉 نجحت ${passed} التحقّقات كلها.`);
 } finally {
   server.close();

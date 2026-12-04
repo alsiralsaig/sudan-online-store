@@ -14827,6 +14827,44 @@ var bannersForRequestTenant = (req) => {
   const auth = req;
   return db.getMarketBannersForTenant(auth.tenantId);
 };
+apiRouter.post("/merchant/market-banners", merchantAuthMiddleware, (req, res) => {
+  const tenantId = req.tenantId;
+  const mine = db.getMarketBannersForTenant(tenantId);
+  if (mine.length >= 5) {
+    return res.status(400).json({
+      error: "TOO_MANY_BANNERS",
+      message: "\u0644\u062F\u064A\u0643 \u0665 \u0628\u0627\u0646\u0631\u0627\u062A \u0628\u0627\u0644\u0641\u0639\u0644 \u2014 \u0627\u062D\u0630\u0641 \u0623\u0648 \u0623\u062E\u0641\u0650 \u0648\u0627\u062D\u062F\u0627\u064B \u0642\u0628\u0644 \u0625\u0636\u0627\u0641\u0629 \u062C\u062F\u064A\u062F."
+    });
+  }
+  const { title, subtitle, imageUrl, linkUrl } = req.body || {};
+  if (!title || String(title).trim().length < 3) {
+    return res.status(400).json({ error: "TITLE_REQUIRED", message: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0628\u0627\u0646\u0631 \u0645\u0637\u0644\u0648\u0628 (\u0663 \u0623\u062D\u0631\u0641 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644)." });
+  }
+  if (!imageUrl || !String(imageUrl).trim()) {
+    return res.status(400).json({ error: "IMAGE_REQUIRED", message: "\u0623\u0636\u0641 \u0635\u0648\u0631\u0629 \u0644\u0644\u0628\u0627\u0646\u0631." });
+  }
+  const tenant = db.getSchema().tenants.find((t) => t.id === tenantId);
+  const banner = db.createMarketBanner({
+    title: String(title).trim(),
+    subtitle: subtitle ? String(subtitle).trim() : void 0,
+    imageUrl: String(imageUrl).trim(),
+    linkUrl: linkUrl ? String(linkUrl).trim() : void 0,
+    advertiserName: tenant?.tradeName || tenant?.name || "\u0645\u062A\u062C\u0631",
+    advertiserTenantId: tenantId,
+    active: true,
+    sortOrder: db.getMarketBanners().length + 1
+  });
+  db.logAudit({
+    tenantId,
+    actorId: req.actorId || "merchant",
+    actorName: req.actorName || "\u0627\u0644\u062A\u0627\u062C\u0631",
+    action: "CREATE_MARKET_BANNER",
+    entity: "MarketBanner",
+    entityId: banner.id,
+    details: `\u0623\u0646\u0634\u0623 \u0627\u0644\u062A\u0627\u062C\u0631 \u0628\u0627\u0646\u0631 \u0648\u0627\u062C\u0647\u0629 \xAB${banner.title}\xBB`
+  });
+  res.json({ success: true, banner });
+});
 apiRouter.put("/merchant/market-banners/:id", merchantAuthMiddleware, (req, res) => {
   const tenantId = req.tenantId;
   const mine = db.getMarketBannersForTenant(tenantId).find((b) => b.id === req.params.id);
