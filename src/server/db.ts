@@ -23,6 +23,7 @@ import type {
   Tenant,
   SubscriptionPlan,
   SubscriptionPayment,
+  StoreSpotPayment,
   Branch,
   Employee,
   Product,
@@ -60,6 +61,8 @@ export interface DatabaseSchema {
   tenants: Tenant[];
   subscriptionPlans: SubscriptionPlan[];
   subscriptionPayments: SubscriptionPayment[];
+  /** سجل دفعات اشتراك ظهور المتاجر في الشريط الرفيع (منفصل عن اشتراك المنصة). */
+  storeSpotPayments: StoreSpotPayment[];
   branches: Branch[];
   employees: Employee[];
   products: Product[];
@@ -2254,6 +2257,17 @@ class Database {
   public getMarketBanners(onlyActive = false): MarketBanner[] {
     return (this.data.marketBanners || [])
       .filter((b) => (onlyActive ? b.active : true))
+      /*
+       * الشريط الرفيع = إعلانات المتاجر باشتراك. لا يظهر البانر للجمهور إن
+       * انتهى اشتراكه (يبقى في لوحة الإدارة للمراجعة والتجديد).
+       * البانرات بلا placement تُعامل 'stores' (توافق خلفي).
+       */
+      .filter((b) => (b.placement || 'stores') === 'stores')
+      .filter((b) => {
+        const sub = (b as any).subscription;
+        if (!sub) return true; // بانر إدارة/قديم بلا اشتراك
+        return sub.status === 'active' && new Date(sub.endsAt).getTime() > Date.now();
+      })
       .slice()
       .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
   }
@@ -2450,6 +2464,7 @@ class Database {
   private getInitialSeedData(): DatabaseSchema {
     return {
       tenants: INITIAL_TENANTS,
+      storeSpotPayments: [],
       subscriptionPlans: INITIAL_PLANS,
       subscriptionPayments: INITIAL_PAYMENTS,
       branches: INITIAL_BRANCHES,

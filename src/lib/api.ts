@@ -1665,33 +1665,13 @@ class ApiClient {
     });
   }
 
-  /** Merchant: the banners linked to the signed-in store. */
+  
+
+  
+
+  /** Merchant: بانرات متجري (للعرض والإحصاءات فقط). */ 
   public async getMyMarketBanners(): Promise<{ banners: any[] }> {
     return this.request('/merchant/market-banners');
-  }
-
-  /**
-   * تعديل/حذف بانر الواجهة من تطبيق التاجر.
-   * الخادم يرفض أي بانر لا يخص متجر الطلب (advertiserTenantId)، فالتاجر
-   * يستطيع إدارة بانره المنشور في أعلى تطبيق الجمهور بلا لوحة الإدارة.
-   */
-  public async updateMyMarketBanner(id: string, patch: any): Promise<{ success: boolean; banner: any }> {
-    return this.request(`/merchant/market-banners/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(patch),
-    });
-  }
-
-  public async deleteMyMarketBanner(id: string): Promise<{ success: boolean }> {
-    return this.request(`/merchant/market-banners/${id}`, { method: 'DELETE' });
-  }
-
-  /** إنشاء بانر جديد في واجهة الجمهور باسم متجر التاجر الحالي. */
-  public async createMyMarketBanner(payload: any): Promise<{ success: boolean; banner: any }> {
-    return this.request('/merchant/market-banners', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
   }
 
   /** Merchant: report for one of *my* banners (server rejects other stores' ids). */
@@ -2055,6 +2035,35 @@ class ApiClient {
   public async cancelInventoryAudit(id: string): Promise<{ success: boolean }> {
     return this.request(`/inventory/audits/${id}/cancel`, {
       method: 'POST',
+    });
+  }
+
+  /* اشتراك ظهور المتجر في الشريط الرفيع (إعلانات المتاجر) */
+  public async getStoreSpot(): Promise<{ banner: any; history: any[]; plans: any[] }> {
+    return this.request('/merchant/store-spot');
+  }
+
+  public async subscribeStoreSpot(payload: {
+    planId: string;
+    paymentRef?: string;
+    slipUrl?: string;
+    imageUrl?: string;
+  }): Promise<{ success: boolean; payment: any; message: string }> {
+    return this.request('/merchant/store-spot/subscribe', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  /* الإدارة: طابور طلبات اشتراك الظهور ومراجعتها */
+  public async getStoreSpotRequests(): Promise<{ requests: any[] }> {
+    return this.request('/admin/store-spots');
+  }
+
+  public async reviewStoreSpotRequest(id: string, decision: 'approve' | 'reject', note?: string) {
+    return this.request(`/admin/store-spots/${id}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, note }),
     });
   }
 }
