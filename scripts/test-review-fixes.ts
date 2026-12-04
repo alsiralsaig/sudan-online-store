@@ -194,7 +194,19 @@ try {
     ok('الدخول يعمل بعد فكّ القفل', after.status === 200, after.body);
   }
 
-  console.log('\n٨. موظف غير موجود لا يكشف معلومات');
+  console.log('\n٨. تدقيق الإيصالات من داخل الخادم (بصلاحية الإدارة)');
+  {
+    const noAuth = await call('/admin/media-audit', 'GET');
+    ok('بلا جلسة إدارة → 401', noAuth.status === 401, noAuth.status);
+    const admin = await call('/auth/admin/login', 'POST', { password: process.env.SANAD_ADMIN_PASSWORD });
+    const adminToken = admin.body.token;
+    const audit = await call('/admin/media-audit?list=1', 'GET', undefined, adminToken);
+    ok('مع جلسة الإدارة → 200', audit.status === 200, audit.status);
+    ok('يُرجع أرقاماً صحيحة', typeof audit.body?.counts?.total === 'number', audit.body?.counts);
+    ok('يعرف عدد الإيصالات الخاصة برابط عام', typeof audit.body?.counts?.privateWithPublicUrl === 'number', audit.body?.counts);
+  }
+
+  console.log('\n٩. موظف غير موجود لا يكشف معلومات');
   {
     const r = await call('/auth/staff/login', 'POST', { employeeId: 'emp_does_not_exist', pin: '5837' }, token);
     ok('404 برسالة محايدة', r.status === 404 && r.body?.error === 'EMPLOYEE_NOT_FOUND', r.body);
