@@ -66,11 +66,20 @@ try {
   const plans = await call('/merchant/store-spot/plans');
   ok('الباقات متاحة', (plans.body?.plans || []).length === 3, plans.body?.plans?.length);
 
+  {
+    const state = await call('/merchant/store-spot', 'GET', undefined, token);
+    ok('التاجر يرى اقتراح الاسم من سجله', !!state.body?.suggestion?.title, state.body?.suggestion);
+    ok('ورابط صفحة متجره مقترح', String(state.body?.suggestion?.linkUrl || '').startsWith('/store/'), state.body?.suggestion?.linkUrl);
+  }
+
   const noProof = await call('/merchant/store-spot/subscribe', 'POST', { planId: 'spot_month' }, token);
   ok('بلا إثبات دفع → 400', noProof.status === 400, noProof.status);
 
   const req = await call('/merchant/store-spot/subscribe', 'POST', {
     planId: 'spot_month', paymentRef: 'TRX-123',
+    title: 'متجر النور للإلكترونيات',
+    subtitle: 'إلكترونيات وأجهزة منزلية',
+    imageUrl: 'https://cdn.example.com/cover.jpg',
   }, token);
   ok('الطلب أُرسل → 200', req.status === 200, req.body);
   const bannerId = req.body?.payment?.bannerId;
@@ -91,6 +100,12 @@ try {
 
     const queue = await call('/admin/store-spots', 'GET', undefined, adminToken);
     ok('الطلب في طابور الإدارة', (queue.body?.requests || []).some((r: any) => r.id === req.body?.payment?.id));
+    {
+      const row = (queue.body?.requests || []).find((r: any) => r.id === req.body?.payment?.id);
+      ok('الإدارة ترى الاسم الظاهر المطلوب', row?.title === 'متجر النور للإلكترونيات', row?.title);
+      ok('الإدارة ترى سطر التعريف', row?.subtitle === 'إلكترونيات وأجهزة منزلية', row?.subtitle);
+      ok('الإدارة ترى صورة الغلاف', row?.imageUrl === 'https://cdn.example.com/cover.jpg', row?.imageUrl);
+    }
 
     const rev = await call(`/admin/store-spots/${req.body?.payment?.id}/review`, 'POST', { decision: 'approve' }, adminToken);
     ok('اعتماد → 200', rev.status === 200, rev.body);
@@ -100,6 +115,12 @@ try {
     const pub = await call('/market-banners');
     const ids = (pub.body?.banners || []).map((b: any) => b.id);
     ok('صار ظاهراً للجمهور', ids.includes(bannerId), ids);
+    {
+      const shown = (pub.body?.banners || []).find((b: any) => b.id === bannerId);
+      ok('يظهر بالاسم المطلوب', shown?.title === 'متجر النور للإلكترونيات', shown?.title);
+      ok('يظهر بالسطر التعريفي', shown?.subtitle === 'إلكترونيات وأجهزة منزلية', shown?.subtitle);
+      ok('يظهر بصورة الغلاف المرفوعة', shown?.imageUrl === 'https://cdn.example.com/cover.jpg', shown?.imageUrl);
+    }
 
     const again = await call(`/admin/store-spots/${req.body?.payment?.id}/review`, 'POST', { decision: 'approve' }, adminToken);
     ok('إعادة المراجعة مرفوضة', again.status === 400, again.status);

@@ -2039,7 +2039,7 @@ class ApiClient {
   }
 
   /* اشتراك ظهور المتجر في الشريط الرفيع (إعلانات المتاجر) */
-  public async getStoreSpot(): Promise<{ banner: any; history: any[]; plans: any[] }> {
+  public async getStoreSpot(): Promise<{ banner: any; suggestion?: any; history: any[]; plans: any[] }> {
     return this.request('/merchant/store-spot');
   }
 
@@ -2047,6 +2047,9 @@ class ApiClient {
     planId: string;
     paymentRef?: string;
     slipUrl?: string;
+    /** شكل الظهور المطلوب في الشريط الرفيع */
+    title?: string;
+    subtitle?: string;
     imageUrl?: string;
   }): Promise<{ success: boolean; payment: any; message: string }> {
     return this.request('/merchant/store-spot/subscribe', {

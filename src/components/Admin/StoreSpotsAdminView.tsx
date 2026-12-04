@@ -91,6 +91,20 @@ export const StoreSpotsAdminView: React.FC = () => {
                   {r.status === 'approved' ? 'مُعتمد' : r.status === 'rejected' ? 'مرفوض' : 'قيد المراجعة'}
                 </span>
               </div>
+              {/* شكل الظهور المطلوب — الإدارة تراه كما سيظهر للزبون قبل الاعتماد */}
+              {(r.title || r.imageUrl) && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-50 border border-slate-200 p-1.5">
+                  <div className="w-14 h-9 rounded-md overflow-hidden bg-slate-900 shrink-0 relative">
+                    {r.imageUrl ? (
+                      <img src={r.imageUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : null}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11.5px] font-black text-slate-900 truncate">{r.title || r.tenantName}</p>
+                    {r.subtitle ? <p className="text-[10px] text-slate-500 truncate">{r.subtitle}</p> : null}
+                  </div>
+                </div>
+              )}
               <p className="text-[10.5px] text-slate-600 flex items-center gap-1 flex-wrap">
                 <CalendarClock className="w-3 h-3" />
                 {r.days} يوماً · {Number(r.amountSdg || 0).toLocaleString('en-US')} ج.س · مرجع: {r.paymentRef}

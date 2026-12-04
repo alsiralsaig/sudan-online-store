@@ -8941,11 +8941,13 @@ apiRouter.get('/merchant/store-spot', merchantAuthMiddleware, (req, res) => {
   const history = (db.getSchema() as any).storeSpotPayments
     .filter((p: any) => p.tenantId === tenantId)
     .slice(0, 20);
+  const tenant = db.getTenant(tenantId) as any;
   res.json({
     banner: banner
       ? {
           id: banner.id,
           title: banner.title,
+          subtitle: (banner as any).subtitle || '',
           imageUrl: banner.imageUrl,
           linkUrl: banner.linkUrl,
           active: banner.active,
@@ -8953,6 +8955,16 @@ apiRouter.get('/merchant/store-spot', merchantAuthMiddleware, (req, res) => {
           subscription: (banner as any).subscription || null,
         }
       : null,
+    /*
+     * اقتراحات جاهزة للتاجر: اسم المتجر كما هو في السجل، وشعاره إن وُجد،
+     * ورابط صفحته. القرار النهائي للإدارة، لكن التاجر لا يبدأ من صفر.
+     */
+    suggestion: {
+      title: tenant?.tradeName || tenant?.name || '',
+      subtitle: tenant?.city ? `متجر في ${tenant.city} — على سند` : 'متجر على سند',
+      imageUrl: String((tenant as any)?.logoUrl || (tenant as any)?.logo || '').trim(),
+      linkUrl: tenant?.slug ? `/store/${tenant.slug}` : '',
+    },
     history,
     plans: SPOT_PLANS,
   });
@@ -8965,6 +8977,10 @@ apiRouter.post('/merchant/store-spot/subscribe', merchantAuthMiddleware, async (
   if (!plan) return res.status(400).json({ error: 'PLAN_REQUIRED', message: 'اختر باقة ظهور صحيحة.' });
   const paymentRef = String(req.body?.paymentRef || '').trim();
   const slipUrl = String(req.body?.slipUrl || '').trim();
+  /* شكل الظهور المطلوب: الاسم الظاهر + سطر تعريفي + صورة الغلاف (اختيارية) */
+  const spotTitle = String(req.body?.title || '').trim().slice(0, 60);
+  const spotSubtitle = String(req.body?.subtitle || '').trim().slice(0, 80);
+  const spotImage = String(req.body?.imageUrl || '').trim();
   if (!paymentRef && !slipUrl) {
     return res.status(400).json({
       error: 'PROOF_REQUIRED',
@@ -8979,9 +8995,9 @@ apiRouter.post('/merchant/store-spot/subscribe', merchantAuthMiddleware, async (
   let banner = banners[0];
   if (!banner) {
     banner = db.createMarketBanner({
-      title: tenant.tradeName || tenant.name,
-      subtitle: 'متجر على سند',
-      imageUrl: String(req.body?.imageUrl || '').trim() || '/icons/sanad-icon-512.png',
+      title: spotTitle || tenant.tradeName || tenant.name,
+      subtitle: spotSubtitle || 'متجر على سند',
+      imageUrl: spotImage || '/icons/sanad-icon-512.png',
       linkUrl: `/store/${tenant.slug}`,
       advertiserName: tenant.tradeName || tenant.name,
       advertiserTenantId: tenantId,
@@ -9002,6 +9018,10 @@ apiRouter.post('/merchant/store-spot/subscribe', merchantAuthMiddleware, async (
     slipUrl,
     status: 'pending_review',
     submittedAt: new Date().toISOString(),
+    /* ما طلبه التاجر لعرضه — يُطبَّق على البانر عند الاعتماد فقط */
+    title: spotTitle,
+    subtitle: spotSubtitle,
+    imageUrl: spotImage,
   };
   (db.getSchema() as any).storeSpotPayments.unshift(record);
   /*
@@ -9079,6 +9099,10 @@ apiRouter.post('/admin/store-spots/:id/review', adminAuthMiddleware, (req, res) 
       } as any;
       banner.active = true;
       banner.placement = 'stores';
+      /* شكل الظهور الذي طلبه التاجر (الإدارة وافقت عليه بالاعتماد) */
+      if (payment.title) banner.title = payment.title;
+      if (payment.subtitle) banner.subtitle = payment.subtitle;
+      if (payment.imageUrl) banner.imageUrl = payment.imageUrl;
     }
     db.commit();
     db.logAudit({
