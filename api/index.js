@@ -8261,6 +8261,52 @@ apiRouter.post("/auth/staff/login", merchantAuthMiddleware, async (req, res) => 
     employee: { id: result.employee.id, name: result.employee.name, role: result.employee.role, permissions: result.employee.permissions || [] }
   });
 });
+apiRouter.get("/admin/media-audit", adminAuthMiddleware, async (_req, res) => {
+  try {
+    await ensureMediaTable();
+    const summary = await query(
+      `SELECT
+         COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE is_private)::int AS private_total,
+         COUNT(*) FILTER (WHERE is_private AND url IS NOT NULL AND url <> '')::int AS private_with_public_url,
+         COUNT(*) FILTER (WHERE is_private AND (url IS NULL OR url = ''))::int AS private_clean,
+         COUNT(*) FILTER (WHERE NOT is_private AND url IS NOT NULL)::int AS public_with_url
+       FROM sanad_media`
+    );
+    const row = summary.rows[0] || {};
+    const dangerous = Number(row.private_with_public_url || 0);
+    let sample = [];
+    if (dangerous > 0 && String(_req.query.list || "") === "1") {
+      const rows = await query(
+        `SELECT id, kind, mime, bytes, substr(url, 1, 60) AS url_head
+           FROM sanad_media
+          WHERE is_private AND url IS NOT NULL AND url <> ''
+          ORDER BY id
+          LIMIT 20`
+      );
+      sample = rows.rows;
+    }
+    res.json({
+      ok: dangerous === 0,
+      generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      counts: {
+        total: Number(row.total || 0),
+        privateTotal: Number(row.private_total || 0),
+        privateClean: Number(row.private_clean || 0),
+        privateWithPublicUrl: dangerous,
+        publicWithUrl: Number(row.public_with_url || 0)
+      },
+      message: dangerous === 0 ? "\u0644\u0627 \u064A\u0648\u062C\u062F \u0623\u064A \u0625\u064A\u0635\u0627\u0644 \u062F\u0641\u0639 \u062E\u0627\u0635 \u0628\u0631\u0627\u0628\u0637 \u0639\u0627\u0645." : `${dangerous} \u0625\u064A\u0635\u0627\u0644\u0627\u064B \u062E\u0627\u0635\u0627\u064B \u0645\u0627 \u0632\u0627\u0644 \u0644\u0647 \u0631\u0627\u0628\u0637 \u0639\u0627\u0645 \u2014 \u064A\u064F\u0628\u0637\u0644 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0639\u0646\u062F \u0623\u0648\u0644 \u0637\u0644\u0628 \u064A\u0645\u0633\u0651 \u0627\u0644\u0625\u0639\u0644\u0627\u0645.`,
+      sample
+    });
+  } catch (error) {
+    console.error("[ADMIN] media audit failed:", error);
+    res.status(500).json({
+      error: "MEDIA_AUDIT_FAILED",
+      message: "\u062A\u0639\u0630\u0651\u0631 \u0642\u0631\u0627\u0621\u0629 \u062A\u062F\u0642\u064A\u0642 \u0627\u0644\u0625\u064A\u0635\u0627\u0644\u0627\u062A \u2014 \u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u062A\u0635\u0627\u0644 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A (/api/health)."
+    });
+  }
+});
 apiRouter.post("/admin/staff-pin/unlock", adminAuthMiddleware, async (req, res) => {
   const tenantId = String(req.body?.tenantId || "").trim();
   const employeeId = String(req.body?.employeeId || "").trim();

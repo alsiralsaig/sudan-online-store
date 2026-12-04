@@ -45,6 +45,7 @@ import { buildOrderInvoice, orderInvoiceText, orderHasInvoice } from '../lib/ord
 import {
   saveMedia, getMedia, deleteMedia, buildMediaResponse, prepareForStreaming, HttpError, MAX_RAW_BYTES,
   MAX_VIDEO_BYTES, CHUNK_BYTES, saveChunk, completeChunked,
+  ensureMediaTable,
 } from './media.ts';
 import { storageMode, blobEnabled, putInvoicePdf } from './storage.ts';
 import { runWatchdog } from './watchdog.ts';
@@ -613,6 +614,72 @@ apiRouter.post('/auth/staff/login', merchantAuthMiddleware, async (req, res) => 
  * بدونه لا يملك المالك أي مسار استرداد إذا نسي رمزه أو عبث به أحد
  * الموظفين — وهذا يوقف الكاشير عن العمل تماماً.
  */
+/**
+ * تدقيق إيصالات الدفع — من داخل الخادم (Vercel) وبصلاحية الإدارة فقط.
+ * -------------------------------------------------------------------------
+ * الإيصالات الخاصة كانت تُرفع إلى Blob عام قبل إضافة `is_private`، فبقي بعضها
+ * برابط عام يمكن لأي شخص فتحه. الكود يُبطل هذه الروابط تلقائياً، لكن لم تكن
+ * هناك طريقة للتأكد من النتيجة على القاعدة الحقيقية بلا فتح اتصال قاعدة من
+ * خارج Vercel. هذا المسار يطبع نفس أرقام scripts/media-revoke-audit.ts لكن
+ * من داخل الخادم: لا يخرج أي سرّ، ولا يحذف ولا يعدّل شيئاً.
+ *
+ * GET /api/admin/media-audit            → الأرقام فقط
+ * GET /api/admin/media-audit?list=1     → + أول 20 صفاً يحتاج إبطالاً
+ */
+apiRouter.get('/admin/media-audit', adminAuthMiddleware, async (_req, res) => {
+  try {
+    // الجدول قد لا يكون موجوداً على قاعدة جديدة؛ ننشئه كما يفعل مسار الإعلام.
+    await ensureMediaTable();
+
+    const summary = await query(
+      `SELECT
+         COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE is_private)::int AS private_total,
+         COUNT(*) FILTER (WHERE is_private AND url IS NOT NULL AND url <> '')::int AS private_with_public_url,
+         COUNT(*) FILTER (WHERE is_private AND (url IS NULL OR url = ''))::int AS private_clean,
+         COUNT(*) FILTER (WHERE NOT is_private AND url IS NOT NULL)::int AS public_with_url
+       FROM sanad_media`,
+    );
+    const row = (summary.rows[0] || {}) as any;
+    const dangerous = Number(row.private_with_public_url || 0);
+
+    let sample: any[] = [];
+    if (dangerous > 0 && String(_req.query.list || '') === '1') {
+      const rows = await query(
+        `SELECT id, kind, mime, bytes, substr(url, 1, 60) AS url_head
+           FROM sanad_media
+          WHERE is_private AND url IS NOT NULL AND url <> ''
+          ORDER BY id
+          LIMIT 20`,
+      );
+      sample = rows.rows as any[];
+    }
+
+    res.json({
+      ok: dangerous === 0,
+      generatedAt: new Date().toISOString(),
+      counts: {
+        total: Number(row.total || 0),
+        privateTotal: Number(row.private_total || 0),
+        privateClean: Number(row.private_clean || 0),
+        privateWithPublicUrl: dangerous,
+        publicWithUrl: Number(row.public_with_url || 0),
+      },
+      message:
+        dangerous === 0
+          ? 'لا يوجد أي إيصال دفع خاص برابط عام.'
+          : `${dangerous} إيصالاً خاصاً ما زال له رابط عام — يُبطل تلقائياً عند أول طلب يمسّ الإعلام.`,
+      sample,
+    });
+  } catch (error) {
+    console.error('[ADMIN] media audit failed:', error);
+    res.status(500).json({
+      error: 'MEDIA_AUDIT_FAILED',
+      message: 'تعذّر قراءة تدقيق الإيصالات — تحقق من اتصال قاعدة البيانات (/api/health).',
+    });
+  }
+});
+
 apiRouter.post('/admin/staff-pin/unlock', adminAuthMiddleware, async (req, res) => {
   const tenantId = String(req.body?.tenantId || '').trim();
   const employeeId = String(req.body?.employeeId || '').trim();
