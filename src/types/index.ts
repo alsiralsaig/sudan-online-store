@@ -5,6 +5,12 @@
 export type TenantStatus = 'active' | 'trial' | 'past_due' | 'suspended';
 
 export interface TenantSettings {
+  /**
+   * عدّاد «مشاهدات المعروضات» — كم مرة فُتحت صفحة معروضات المتجر في تطبيق
+   * الجمهور. يُجمَّع في القاعدة لا في المتصفح حتى يراه التاجر من أي جهاز.
+   */
+  storeViews?: number;
+  storeViewsLastAt?: string;
   receiptHeader: string;
   receiptFooter: string;
   allowNegativeStock: boolean;

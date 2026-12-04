@@ -3819,6 +3819,28 @@ apiRouter.get('/storefront/:slug', (req, res) => {
       reviewSummary: reviewMap.get(p.id) || { average: 0, count: 0 },
     }));
 
+  /*
+   * مشاهدات المعروضات: كل فتح لصفحة المتجر من تطبيق الجمهور يُحتسب مرة.
+   * كان التاجر يسأل: «متى يظهر شيء هنا لو أحد تصفّح المعروضات؟» — لا شيء كان
+   * يُسجَّل للتصفّح إطلاقاً، فالبطاقات كانت تعرض إحصاءات البانر فقط.
+   *
+   * مهم: هذا مسار GET، ودورة قاعدة البيانات تحفظ (**flush**) طلبات
+   * التعديل فقط — أي كتابة داخل GET تُمحى عند أول refresh. لذلك العدّاد
+   * يُحفظ صراحةً هنا: db.flush() بعد commit، ولا ننتظره (لا نُبطئ صفحة الزائر).
+   */
+  const prevViews = Number((tenant.settings as any)?.storeViews || 0);
+  const views = prevViews + 1;
+  const viewsLastAt = new Date().toISOString();
+  try {
+    tenant.settings = { ...tenant.settings, storeViews: views, storeViewsLastAt: viewsLastAt } as any;
+    db.commit();
+    void db.flush({ lock: false }).catch((err) => {
+      console.error('[STOREFRONT] views counter flush failed:', (err as Error).message);
+    });
+  } catch {
+    /* لا نُفشل صفحة المتجر بسبب عدّاد */
+  }
+
   const branches = db
     .getSchema()
     .branches.filter((b) => b.tenantId === tenant.id && b.isActive)
@@ -3835,6 +3857,8 @@ apiRouter.get('/storefront/:slug', (req, res) => {
       currency: 'SDG',
       bankakAccount: tenant.settings.bankakAccount,
       bankakAccountName: tenant.settings.bankakAccountName,
+      views,
+      viewsLastAt,
     },
     branches,
     products,

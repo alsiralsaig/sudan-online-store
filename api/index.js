@@ -10969,6 +10969,17 @@ apiRouter.get("/storefront/:slug", (req, res) => {
     videoUrl: p.videoUrl,
     reviewSummary: reviewMap.get(p.id) || { average: 0, count: 0 }
   }));
+  const prevViews = Number(tenant.settings?.storeViews || 0);
+  const views = prevViews + 1;
+  const viewsLastAt = (/* @__PURE__ */ new Date()).toISOString();
+  try {
+    tenant.settings = { ...tenant.settings, storeViews: views, storeViewsLastAt: viewsLastAt };
+    db.commit();
+    void db.flush({ lock: false }).catch((err) => {
+      console.error("[STOREFRONT] views counter flush failed:", err.message);
+    });
+  } catch {
+  }
   const branches = db.getSchema().branches.filter((b) => b.tenantId === tenant.id && b.isActive).map((b) => ({ id: b.id, name: b.name, city: b.city, address: b.address, phone: b.phone }));
   res.json({
     store: {
@@ -10980,7 +10991,9 @@ apiRouter.get("/storefront/:slug", (req, res) => {
       address: tenant.address,
       currency: "SDG",
       bankakAccount: tenant.settings.bankakAccount,
-      bankakAccountName: tenant.settings.bankakAccountName
+      bankakAccountName: tenant.settings.bankakAccountName,
+      views,
+      viewsLastAt
     },
     branches,
     products
