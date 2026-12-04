@@ -147,8 +147,58 @@ try {
     ok('حذفه مرة ثانية → 404', again.status === 404, again.status);
   }
 
+  console.log('\n٧. التاجر ينشئ بانره بنفسه');
+  {
+    const made = await call('/merchant/market-banners', 'POST', {
+      title: 'بانر جديد من التاجر',
+      subtitle: 'خصم 20%',
+      imageUrl: '/icons/sanad-icon-512.png',
+    }, token);
+    ok('POST → 200', made.status === 200, made.body);
+    ok('البانر منسوب لمتجره', made.body?.banner?.advertiserTenantId === tenantA.id, made.body?.banner?.advertiserTenantId);
+    const pub = await call('/market-banners');
+    const ids = (pub.body?.banners || []).map((b: any) => b.id);
+    ok('يظهر فوراً في واجهة الجمهور', ids.includes(made.body?.banner?.id), ids.length);
+
+    const bad = await call('/merchant/market-banners', 'POST', { title: 'ا', imageUrl: 'x' }, token);
+    ok('عنوان قصير → 400', bad.status === 400, bad.status);
+    const noImg = await call('/merchant/market-banners', 'POST', { title: 'عنوان سليم' }, token);
+    ok('بلا صورة → 400', noImg.status === 400, noImg.status);
+
+    /* الحد ٥ بانرات */
+    for (let i = 0; i < 4; i++) {
+      await call('/merchant/market-banners', 'POST', { title: `بانر رقم ${i + 2}`, imageUrl: '/icons/sanad-icon-192.png' }, token);
+    }
+    const sixth = await call('/merchant/market-banners', 'POST', { title: 'بانر زائد', imageUrl: '/icons/sanad-icon-192.png' }, token);
+    ok('البانر السادس مرفوض (الحد ٥)', sixth.status === 400 && sixth.body?.error === 'TOO_MANY_BANNERS', sixth.body);
+  }
+
+  console.log('\n٨. مشاهدات المعروضات تُحتسب عند فتح صفحة المتجر');
+  {
+    /* صفحة المعروضات العامة تُخدم للقطاعي النشط فقط — نختار متجراً مطابقاً */
+    const retail = schema.tenants.find(
+      (t: any) => t.status === 'active' && ((t as any).accountSegment || 'retailer') === 'retailer'
+    ) || tenantA;
+    const slug = retail.slug;
+    const before = Number((db.getTenantBySlug(slug)?.settings as any)?.storeViews || 0);
+    const r1 = await call(`/storefront/${slug}`, 'GET');
+    ok('فتح صفحة المتجر → 200', r1.status === 200, r1.status);
+    const after1 = Number((db.getTenantBySlug(slug)?.settings as any)?.storeViews || 0);
+    ok('العدّاد زاد واحداً', after1 === before + 1, { before, after1 });
+    ok('يظهر في رد الصفحة', Number(r1.body?.store?.views) === after1, r1.body?.store?.views);
+    /* ذاكرة القاعدة تُحدَّث فوراً، لكن القراءة المباشرة قد تسبق flush — ننتظر قليلاً */
+    await new Promise((r) => setTimeout(r, 300));
+    await call(`/storefront/${slug}`, 'GET');
+    await new Promise((r) => setTimeout(r, 300));
+    const after2 = Number((db.getTenantBySlug(slug)?.settings as any)?.storeViews || 0);
+    ok('وفتح ثانٍ يزيده', after2 === after1 + 1, { after1, after2 });
+  }
+
   console.log(`\n🎉 نجحت ${passed} التحقّقات كلها.`);
+} catch (err) {
+  console.error('\n❌ خطأ غير متوقّع:', err);
+  server.close();
+  process.exit(1);
 } finally {
   server.close();
-  process.exit(0);
 }

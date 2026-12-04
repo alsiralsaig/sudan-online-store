@@ -53,6 +53,7 @@
     "test:merchant-banners": "tsx scripts/test-merchant-banners.ts"
   },
   "dependencies": {
+    "@esbuild/linux-x64": "^0.28.2",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.0.0",
     "@vercel/blob": "2.4.0",

@@ -1686,6 +1686,14 @@ class ApiClient {
     return this.request(`/merchant/market-banners/${id}`, { method: 'DELETE' });
   }
 
+  /** إنشاء بانر جديد في واجهة الجمهور باسم متجر التاجر الحالي. */
+  public async createMyMarketBanner(payload: any): Promise<{ success: boolean; banner: any }> {
+    return this.request('/merchant/market-banners', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   /** Merchant: report for one of *my* banners (server rejects other stores' ids). */
   public async getMyMarketBannerReport(
     id: string,

@@ -11,6 +11,8 @@ import {
   Power,
   Plus,
   Info,
+  Store,
+  Users,
 } from 'lucide-react';
 import { api } from '../../lib/api.ts';
 import { MarketBannerReportModal } from '../Admin/MarketBannerReportModal.tsx';
@@ -53,6 +55,12 @@ export const MerchantAdsView: React.FC<Props> = ({ storeName: storeNameProp, sto
   const [reportFor, setReportFor] = useState<MyBanner | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [storeName, setStoreName] = useState(storeNameProp || 'متجر سند');
+  /**
+   * مشاهدات المعروضات — طلب المستخدم: «ما ممكن يظهر فيها لو حد اتصفح المعروضات؟»
+   * الأرقام أعلاه تقيس البانر الإعلاني فقط. هذا عدّاد منفصل يُسجَّل في القاعدة
+   * عند كل فتح لصفحة معروضات المتجر في تطبيق الجمهور.
+   */
+  const [storeViews, setStoreViews] = useState<{ total: number; lastAt?: string }>({ total: 0 });
 
   const load = async () => {
     setLoading(true);
@@ -68,6 +76,9 @@ export const MerchantAdsView: React.FC<Props> = ({ storeName: storeNameProp, sto
       const t = (ten as any)?.tenant;
       const fromTenant = (t?.tradeName || t?.name || '').trim();
       setStoreName(storeNameProp || fromTenant || 'متجر سند');
+      const v = (t?.settings as any)?.storeViews;
+      const lastAt = (t?.settings as any)?.storeViewsLastAt;
+      setStoreViews({ total: Number(v || 0), lastAt });
     } catch (err) {
       setError((err as Error).message || 'تعذر تحميل إعلاناتك.');
     } finally {
@@ -121,7 +132,7 @@ export const MerchantAdsView: React.FC<Props> = ({ storeName: storeNameProp, sto
         </div>
 
         {/* totals */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mt-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2 mt-4">
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
             <p className="text-[11px] text-slate-500 flex items-center gap-1">
               <Power className="w-3 h-3 text-emerald-600" /> بانرات نشطة
@@ -150,7 +161,35 @@ export const MerchantAdsView: React.FC<Props> = ({ storeName: storeNameProp, sto
             </p>
             <p className="text-xl font-black text-emerald-700 mt-1">{totals.ctr}</p>
           </div>
+
+          {/* مشاهدات المعروضات — تُسجَّل عند فتح أي زائر لصفحة متجرك */}
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+            <p className="text-[11px] text-emerald-800 flex items-center gap-1">
+              <Store className="w-3 h-3" /> مشاهدات المعروضات
+            </p>
+            <p className="text-xl font-black text-emerald-900 mt-1">{storeViews.total.toLocaleString('en-US')}</p>
+            <p className="text-[9.5px] text-emerald-700/80 mt-0.5">
+              {storeViews.total === 0
+                ? 'تُحتسب أول ما يفتح زائر صفحة متجرك'
+                : storeViews.lastAt
+                  ? `آخر مشاهدة: ${new Date(storeViews.lastAt).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}`
+                  : 'كل فتح لصفحة متجرك يُحتسب'}
+            </p>
+          </div>
+
+          <div className="bg-sky-50 border border-sky-200 rounded-xl p-3">
+            <p className="text-[11px] text-sky-800 flex items-center gap-1">
+              <Users className="w-3 h-3" /> متصفّحون الآن
+            </p>
+            <p className="text-xl font-black text-sky-900 mt-1">—</p>
+            <p className="text-[9.5px] text-sky-700/80 mt-0.5">عدد اللحظة يحتاج تتبّعاً حيّاً (قيد الإضافة)</p>
+          </div>
         </div>
+
+        <p className="mt-2 text-[10px] text-slate-500 leading-snug">
+          البطاقات الأربع الأولى تقيس <b>بانر الواجهة</b> فقط (ظهور/نقرات). «مشاهدات المعروضات» تقيس
+          <b> زيارة صفحة متجرك</b> في تطبيق الجمهور — تُحتسب مرة لكل فتح.
+        </p>
       </div>
 
       {/* إعلانات السوق اللي التاجر نشرها */}

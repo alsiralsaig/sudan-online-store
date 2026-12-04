@@ -3819,6 +3819,28 @@ apiRouter.get('/storefront/:slug', (req, res) => {
       reviewSummary: reviewMap.get(p.id) || { average: 0, count: 0 },
     }));
 
+  /*
+   * مشاهدات المعروضات: كل فتح لصفحة المتجر من تطبيق الجمهور يُحتسب مرة.
+   * كان التاجر يسأل: «متى يظهر شيء هنا لو أحد تصفّح المعروضات؟» — لا شيء كان
+   * يُسجَّل للتصفّح إطلاقاً، فالبطاقات كانت تعرض إحصاءات البانر فقط.
+   *
+   * مهم: هذا مسار GET، ودورة قاعدة البيانات تحفظ (**flush**) طلبات
+   * التعديل فقط — أي كتابة داخل GET تُمحى عند أول refresh. لذلك العدّاد
+   * يُحفظ صراحةً هنا: db.flush() بعد commit، ولا ننتظره (لا نُبطئ صفحة الزائر).
+   */
+  const prevViews = Number((tenant.settings as any)?.storeViews || 0);
+  const views = prevViews + 1;
+  const viewsLastAt = new Date().toISOString();
+  try {
+    tenant.settings = { ...tenant.settings, storeViews: views, storeViewsLastAt: viewsLastAt } as any;
+    db.commit();
+    void db.flush({ lock: false }).catch((err) => {
+      console.error('[STOREFRONT] views counter flush failed:', (err as Error).message);
+    });
+  } catch {
+    /* لا نُفشل صفحة المتجر بسبب عدّاد */
+  }
+
   const branches = db
     .getSchema()
     .branches.filter((b) => b.tenantId === tenant.id && b.isActive)
@@ -3835,6 +3857,8 @@ apiRouter.get('/storefront/:slug', (req, res) => {
       currency: 'SDG',
       bankakAccount: tenant.settings.bankakAccount,
       bankakAccountName: tenant.settings.bankakAccountName,
+      views,
+      viewsLastAt,
     },
     branches,
     products,
@@ -8884,6 +8908,51 @@ const bannersForRequestTenant = (req: Request) => {
  * الأمان: `merchantAuthMiddleware` + التحقق أن البانر يخص نفس `tenantId`.
  * البانرات العامة (بلا مالك) تبقى للإدارة وحدها.
  */
+/**
+ * إنشاء بانر من تطبيق التاجر (طلب المستخدم 2026-12-04: «ممكن يديرها بنفسه»).
+ * البانر يُنسب تلقائياً لمتجره (advertiserTenantId) فيظهر في أعلى واجهة
+ * الجمهور، ويبقى قابلاً للتعديل/الإخفاء/الحذف من نفس الشاشة.
+ * الحد: ٥ بانرات نشطة لكل متجر — حمايةً للواجهة من الإغراق.
+ */
+apiRouter.post('/merchant/market-banners', merchantAuthMiddleware, (req, res) => {
+  const tenantId = (req as AuthenticatedRequest).tenantId;
+  const mine = db.getMarketBannersForTenant(tenantId);
+  if (mine.length >= 5) {
+    return res.status(400).json({
+      error: 'TOO_MANY_BANNERS',
+      message: 'لديك ٥ بانرات بالفعل — احذف أو أخفِ واحداً قبل إضافة جديد.',
+    });
+  }
+  const { title, subtitle, imageUrl, linkUrl } = req.body || {};
+  if (!title || String(title).trim().length < 3) {
+    return res.status(400).json({ error: 'TITLE_REQUIRED', message: 'عنوان البانر مطلوب (٣ أحرف على الأقل).' });
+  }
+  if (!imageUrl || !String(imageUrl).trim()) {
+    return res.status(400).json({ error: 'IMAGE_REQUIRED', message: 'أضف صورة للبانر.' });
+  }
+  const tenant = db.getSchema().tenants.find((t) => t.id === tenantId);
+  const banner = db.createMarketBanner({
+    title: String(title).trim(),
+    subtitle: subtitle ? String(subtitle).trim() : undefined,
+    imageUrl: String(imageUrl).trim(),
+    linkUrl: linkUrl ? String(linkUrl).trim() : undefined,
+    advertiserName: tenant?.tradeName || tenant?.name || 'متجر',
+    advertiserTenantId: tenantId,
+    active: true,
+    sortOrder: db.getMarketBanners().length + 1,
+  } as any);
+  db.logAudit({
+    tenantId,
+    actorId: (req as AuthenticatedRequest).actorId || 'merchant',
+    actorName: (req as any).actorName || 'التاجر',
+    action: 'CREATE_MARKET_BANNER',
+    entity: 'MarketBanner',
+    entityId: banner.id,
+    details: `أنشأ التاجر بانر واجهة «${banner.title}»`,
+  });
+  res.json({ success: true, banner });
+});
+
 apiRouter.put('/merchant/market-banners/:id', merchantAuthMiddleware, (req, res) => {
   const tenantId = (req as AuthenticatedRequest).tenantId;
   const mine = db.getMarketBannersForTenant(tenantId).find((b) => b.id === req.params.id);
