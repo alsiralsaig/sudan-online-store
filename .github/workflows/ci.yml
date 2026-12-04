@@ -39,13 +39,16 @@ jobs:
       - name: بناء دالة الخادم (esbuild → api/index.js)
         run: npm run build:server
 
-      # ملف api/index.js لم يعد متعقَّباً في Git: البناء يُنتجه هنا ويُرفع
-      # كـartifact، وVercel يبنيه بنفسه عند النشر (buildCommand = npm run build).
-      # لذا لا مقارنة مع نسخة مرفوعة — وجود الملف وكفايته هو الفحص.
-      - name: التحقق من وجود حزمة الخادم
+      # حماية من «نسيان البناء»: إذا كان الملف المرفوع مختلفاً عن الناتج من
+      # المصدر، فهذا يعني أن أحدهم عدّل src/server ولم يُحدّث الحزمة.
+      - name: التحقق من تطابق حزمة الخادم مع المصدر
         run: |
-          test -s api/index.js || { echo "::error::لم يُنتج البناء api/index.js"; exit 1; }
-          echo "✅ api/index.js مبني من المصدر ($(wc -c < api/index.js) بايت)."
+          if ! git diff --quiet -- api/index.js; then
+            echo "::error file=api/index.js::حزمة الخادم المرفوعة لا تطابق المصدر. شغّل npm run build وارفع api/index.js مع التعديل."
+            git --no-pager diff --stat -- api/index.js
+            exit 1
+          fi
+          echo "✅ api/index.js مطابق للمصدر."
 
       - name: اختبارات الأمان والـPOS والإعلام
         run: |
