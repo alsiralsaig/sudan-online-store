@@ -511,6 +511,16 @@ textarea::placeholder {
   color: #334155 !important;
 }
 
+/* الملاحظات التحذيرية (أمنية/تنبيه) — نص فاتح على خلفية داكنة في الليلي */
+[data-theme='dark'] .super-admin-shell .security-note,
+[data-theme='dark'] .merchant-shell .security-note {
+  background-color: #3a2606 !important;
+  border-color: #92400e !important;
+  color: #fef3c7 !important;
+}
+[data-theme='dark'] .super-admin-shell .security-note b,
+[data-theme='dark'] .merchant-shell .security-note b { color: #fde68a !important; }
+
 /* الحالات الفارغة: كل بطاقة «لا يوجد …» داخل الإدارة بلا خلفية بيضاء لامعة */
 [data-theme='dark'] .super-admin-shell .empty-state {
   background-color: #0b1220 !important;

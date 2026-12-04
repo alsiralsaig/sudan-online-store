@@ -224,7 +224,7 @@ export const TelegramSettingsView: React.FC = () => {
         </p>
       ) : null}
 
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">
+      <div className="security-note rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">
         <b>ملاحظة أمنية:</b> لا تضع التوكن في الكود ولا في المحادثات — مكانه الوحيد متغيّرات بيئة الخادم.
       </div>
     </div>

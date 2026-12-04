@@ -3,13 +3,13 @@ import {
   ArrowLeft, ArrowRight, ArrowRightLeft, BadgeDollarSign, BarChart3, Boxes,
   Building2, ChefHat, Check, ChevronDown, ChevronLeft, ChevronRight, Coins,
   Home, Megaphone, Package, Receipt, ScanSearch, ShoppingBag, ShoppingCart,
-  Truck, Users, Wallet, X, PhoneCall } from 'lucide-react';
+  Truck, Users, Wallet, X, PhoneCall, BadgePercent } from 'lucide-react';
 import type { Product } from '../../types/index.ts';
 
 type MerchantTab =
   | 'welcome' | 'pos' | 'inventory' | 'sales' | 'reports' | 'shifts'
   | 'purchases_expenses' | 'links' | 'inventory_audit' | 'transfers'
-  | 'branches_employees' | 'currencies' | 'store_orders' | 'my_ads'
+  | 'branches_employees' | 'currencies' | 'store_orders' | 'my_ads' | 'promotions'
   | 'kitchen' | 'subscription' | 'store_profile';
 
 interface Props {
@@ -36,6 +36,12 @@ const services: { id: MerchantTab; title: string; hint: string; Icon: React.Elem
   { id: 'currencies', title: 'العملات وأسعار الصرف', hint: 'إعداد العملات', Icon: Coins },
   { id: 'store_orders', title: 'طلبات المتجر الإلكتروني', hint: 'تابع طلبات الزبائن', Icon: ShoppingBag },
   { id: 'my_ads', title: 'إعلانات متجري', hint: 'إدارة إعلاناتك', Icon: Megaphone },
+  /*
+   * العروض الترويجية كانت في لوحة الإدارة وهي مكانها غلط: الإدارة لا تبيع
+   * منتجات، والقاعدة تُطبَّق على أصناف المتجر نفسه في نقطة البيع (POS).
+   * القرار (المستخدم 2026-12-04): تنقل إلى لوحة التاجر.
+   */
+  { id: 'promotions', title: 'العروض والخصومات', hint: 'اشترِ ٢ واحصل على ١', Icon: BadgePercent },
   { id: 'kitchen', title: 'شاشة المطبخ', hint: 'للمطاعم والمقاهي', Icon: ChefHat },
   { id: 'store_profile', title: 'بيانات المتجر والتواصل', hint: 'غيّر رقم هاتفك', Icon: PhoneCall },
   { id: 'subscription', title: 'الاشتراك والباقات', hint: 'تفاصيل اشتراكك', Icon: BadgeDollarSign },

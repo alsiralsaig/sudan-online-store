@@ -16,6 +16,7 @@ import { StorefrontView } from './components/Storefront/StorefrontView.tsx';
 import { SubscriptionView } from './components/Subscription/SubscriptionView.tsx';
 import { StoreProfileView } from './components/Merchant/StoreProfileView.tsx';
 import { MerchantAdsView } from './components/Merchant/MerchantAdsView.tsx';
+import { PromotionsSettingsView } from './components/Merchant/PromotionsSettingsView.tsx';
 import { MerchantHomeDashboard } from './components/Merchant/MerchantHomeDashboard.tsx';
 import { SanadContactSection } from './components/Common/SanadContactSection.tsx';
 import { SanadWhatsAppFab } from './components/Common/SanadWhatsAppFab.tsx';
@@ -1119,6 +1120,11 @@ export default function App() {
               storeName={tenant?.tradeName || tenant?.name || ''}
               storePhone={tenant?.phone || ''}
             />
+          </div>
+        )}
+        {currentTab === 'promotions' && (
+          <div className="p-4 sm:p-6">
+            <PromotionsSettingsView products={products} />
           </div>
         )}
         {currentTab === 'admin' && <div className="p-6 text-center text-slate-400 text-xs">إدارة المنصة متاحة فقط عبر تطبيق الإدارة (?app=super_admin) بعد تسجيل دخول الإدارة.</div>}
