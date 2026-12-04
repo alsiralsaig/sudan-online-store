@@ -55,7 +55,7 @@ jobs:
           npm run test:staff-pin-security
           npm run test:review-fixes
           npm run test:owner-approval
-          npm run test:merchant-banners
+          npm run test:store-spot
           npm run test:pos-atomic
           npm run db:test:media
 

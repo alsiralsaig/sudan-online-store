@@ -50,7 +50,7 @@
     "audit:media-revoke": "tsx scripts/media-revoke-audit.ts",
     "ci": "npm run lint && npm run build:frontend && npm run build:server && npm run test:staff-pin-security && npm run test:review-fixes && npm run test:pos-atomic && npm run db:test:media",
     "test:owner-approval": "tsx scripts/test-owner-approval-ttl.ts",
-    "test:merchant-banners": "tsx scripts/test-merchant-banners.ts"
+    "test:store-spot": "tsx scripts/test-store-spot.ts"
   },
   "dependencies": {
     "@esbuild/linux-x64": "^0.28.2",

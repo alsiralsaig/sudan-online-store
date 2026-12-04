@@ -17,6 +17,7 @@ import {
 import { api } from '../../lib/api.ts';
 import { MarketBannerReportModal } from '../Admin/MarketBannerReportModal.tsx';
 import { MerchantCreateAdModal, merchantAdOwnerToken } from './MerchantCreateAdModal.tsx';
+import { StoreSpotSubscriptionCard } from './StoreSpotSubscriptionCard.tsx';
 
 interface MyBanner {
   id: string;
@@ -103,6 +104,9 @@ export const MerchantAdsView: React.FC<Props> = ({ storeName: storeNameProp, sto
 
   return (
     <div className="max-w-5xl mx-auto space-y-4">
+      {/* اشتراك الظهور في الشريط الرفيع — يطلبه التاجر وتعتمده الإدارة */}
+      <StoreSpotSubscriptionCard />
+
       {/* header */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -116,12 +120,6 @@ export const MerchantAdsView: React.FC<Props> = ({ storeName: storeNameProp, sto
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCreateOpen(true)}
-              className="px-3 py-2 rounded-xl text-xs font-black bg-emerald-600 text-white hover:bg-emerald-500 flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" /> إضافة إعلان
-            </button>
             <button
               onClick={load}
               className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 flex items-center gap-1.5"
@@ -242,17 +240,18 @@ export const MerchantAdsView: React.FC<Props> = ({ storeName: storeNameProp, sto
             <Megaphone className="w-6 h-6" />
           </div>
           <h3 className="text-sm font-black text-slate-900">
-            {myAds.length ? 'ما عندك بانرات في أعلى الصفحة' : 'ما عندك إعلانات بعد'}
+            {myAds.length ? 'ما عندك بانر في أعلى الصفحة' : 'ما عندك إعلانات بعد'}
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-            أضف إعلان لمتجرك يظهر في سوق سند بعد موافقة الإدارة. البانر العلوي بتربطه الإدارة لو حابب مكان أكبر.
+            الشريط الرفيع في أعلى تطبيق الجمهور يعرض <strong>اسم متجرك</strong> باشتراك ظهور
+            تعتمده إدارة سند — لا يُنشأ يدوياً. إعلانات منتجاتك في السوق من زر «إضافة إعلان».
           </p>
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black"
           >
-            <Plus className="w-4 h-4" /> إضافة إعلان
+            <Plus className="w-4 h-4" /> إضافة إعلان منتج
           </button>
         </div>
       ) : (

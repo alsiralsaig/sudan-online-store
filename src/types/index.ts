@@ -108,6 +108,23 @@ export interface SubscriptionPayment {
   reviewedAt?: string;
 }
 
+/** كل دفعة/تجديد لاشتراك ظهور متجر في الشريط الرفيع. */
+export interface StoreSpotPayment {
+  id: string;
+  tenantId: string;
+  bannerId?: string;
+  planId: string;
+  days: number;
+  amountSdg: number;
+  paymentRef?: string;
+  slipUrl?: string;
+  status: 'pending_review' | 'approved' | 'rejected';
+  submittedAt: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  note?: string;
+}
+
 export interface Branch {
   id: string;
   tenantId: string;
@@ -1107,5 +1124,28 @@ export interface MarketBanner {
   daily?: Record<string, { i: number; c: number }>;
   /** First day the counters started recording. */
   statsSince?: string;
+  /**
+   * موضع البانر. المستخدم (2026-12-04) ميّز بين شريطين:
+   *   'stores' (الرفيع فوق) = إعلانات المتاجر بأسمائها — **باشتراك مستقل**.
+   *   'products' (العريض)   = تلقائي من معروضات المتاجر VIP، لا بانرات.
+   * البانرات القديمة (بلا موضع) تُعامل 'stores'.
+   */
+  placement?: 'stores' | 'products';
+  /**
+   * اشتراك ظهور المتجر في الشريط الرفيع — منفصل تماماً عن إعلانات السوق.
+   * لا يظهر البانر للجمهور إلا إذا كان `active` و`subscriptionEndsAt` مستقبلي.
+   */
+  subscription?: {
+    planId: string;
+    startsAt: string;
+    endsAt: string;
+    amountSdg: number;
+    paymentRef?: string;
+    slipUrl?: string;
+    status: 'pending_review' | 'active' | 'expired' | 'rejected';
+    approvedBy?: string;
+    approvedAt?: string;
+    note?: string;
+  };
   createdAt: string;
 }

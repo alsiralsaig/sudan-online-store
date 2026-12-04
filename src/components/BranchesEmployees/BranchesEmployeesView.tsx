@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { AuditLog, Branch, Employee, EmployeeRole } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
-import { MyBannersManager } from '../Common/MyBannersManager.tsx';
+import { StoreSpotSubscriptionCard } from '../Merchant/StoreSpotSubscriptionCard.tsx';
 import {
   PERM_DEFS,
   defaultPermissions,
@@ -892,9 +892,13 @@ export const BranchesEmployeesView: React.FC<BranchesEmployeesViewProps> = ({
         </div>
       )}
 
-      {/* إدارة بانرات واجهة المتجر — الشريط الدوّار في أعلى تطبيق الجمهور */}
+      {/*
+        * الشريط الرفيع = إعلانات المتاجر باسمائها، وتتحكّم فيه الإدارة بنظام
+        * اشتراك مستقل (طلب المستخدم). التاجر هنا يطلب الاشتراك/التجديد فقط —
+        * ولا يُنشئ بانرات من تلقاء نفسه.
+        */}
       <div className="mt-4">
-        <MyBannersManager />
+        <StoreSpotSubscriptionCard />
       </div>
     </div>
   );

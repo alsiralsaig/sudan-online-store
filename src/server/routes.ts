@@ -8914,97 +8914,211 @@ const bannersForRequestTenant = (req: Request) => {
  * الجمهور، ويبقى قابلاً للتعديل/الإخفاء/الحذف من نفس الشاشة.
  * الحد: ٥ بانرات نشطة لكل متجر — حمايةً للواجهة من الإغراق.
  */
-apiRouter.post('/merchant/market-banners', merchantAuthMiddleware, (req, res) => {
+/* =========================================================================
+   اشتراك ظهور المتجر في الشريط الرفيع (إعلانات المتاجر)
+   -------------------------------------------------------------------------
+   المستخدم (2026-12-04): «ده بيكون فوق الرفيع أصلاً ما بتعرض فيه منتج — تُعرض
+   فقط متاجر بأسمائها وتحكّمه يكون في الإدارة ويتعمل ليه نظام اشتراك مختلف عن
+   الإعلان». لذلك:
+     • لا يظهر بانر المتجر للجمهور إلا باشتراك ساري (`subscription.endsAt`).
+     • التاجر يطلب الاشتراك ويرفع رقم العملية/صورة الإشعار (نمط اشتراك المنصة).
+     • الإدارة وحدها تعتمد أو ترفض، ومنها أيضاً تعديل/إيقاف/حذف أي بانر.
+   ========================================================================= */
+const SPOT_PLANS = [
+  { id: 'spot_week', label: 'أسبوع', days: 7, priceSdg: 2500 },
+  { id: 'spot_month', label: 'شهر', days: 30, priceSdg: 8000 },
+  { id: 'spot_quarter', label: '٣ أشهر', days: 90, priceSdg: 21000 },
+] as const;
+
+apiRouter.get('/merchant/store-spot/plans', (_req, res) => {
+  res.json({ plans: SPOT_PLANS, currency: 'SDG' });
+});
+
+/** حالة اشتراك الظهور لمتجري (أو null). */
+apiRouter.get('/merchant/store-spot', merchantAuthMiddleware, (req, res) => {
   const tenantId = (req as AuthenticatedRequest).tenantId;
-  const mine = db.getMarketBannersForTenant(tenantId);
-  if (mine.length >= 5) {
+  const banner = db.getMarketBannersForTenant(tenantId)[0] || null;
+  const history = (db.getSchema() as any).storeSpotPayments
+    .filter((p: any) => p.tenantId === tenantId)
+    .slice(0, 20);
+  res.json({
+    banner: banner
+      ? {
+          id: banner.id,
+          title: banner.title,
+          imageUrl: banner.imageUrl,
+          linkUrl: banner.linkUrl,
+          active: banner.active,
+          placement: banner.placement || 'stores',
+          subscription: (banner as any).subscription || null,
+        }
+      : null,
+    history,
+    plans: SPOT_PLANS,
+  });
+});
+
+/** طلب اشتراك/تجديد الظهور — يُراجع من الإدارة. */
+apiRouter.post('/merchant/store-spot/subscribe', merchantAuthMiddleware, async (req, res) => {
+  const tenantId = (req as AuthenticatedRequest).tenantId;
+  const plan = SPOT_PLANS.find((p) => p.id === String(req.body?.planId || ''));
+  if (!plan) return res.status(400).json({ error: 'PLAN_REQUIRED', message: 'اختر باقة ظهور صحيحة.' });
+  const paymentRef = String(req.body?.paymentRef || '').trim();
+  const slipUrl = String(req.body?.slipUrl || '').trim();
+  if (!paymentRef && !slipUrl) {
     return res.status(400).json({
-      error: 'TOO_MANY_BANNERS',
-      message: 'لديك ٥ بانرات بالفعل — احذف أو أخفِ واحداً قبل إضافة جديد.',
+      error: 'PROOF_REQUIRED',
+      message: 'أرفق رقم العملية أو صورة إشعار التحويل قبل الإرسال.',
     });
   }
-  const { title, subtitle, imageUrl, linkUrl } = req.body || {};
-  if (!title || String(title).trim().length < 3) {
-    return res.status(400).json({ error: 'TITLE_REQUIRED', message: 'عنوان البانر مطلوب (٣ أحرف على الأقل).' });
+  const tenant = db.getTenant(tenantId);
+  if (!tenant) return res.status(404).json({ error: 'TENANT_NOT_FOUND', message: 'المتجر غير موجود.' });
+
+  /* بانر المتجر: نستخدم الموجود أو ننشئ واحداً باسمه */
+  const banners = db.getMarketBannersForTenant(tenantId);
+  let banner = banners[0];
+  if (!banner) {
+    banner = db.createMarketBanner({
+      title: tenant.tradeName || tenant.name,
+      subtitle: 'متجر على سند',
+      imageUrl: String(req.body?.imageUrl || '').trim() || '/icons/sanad-icon-512.png',
+      linkUrl: `/store/${tenant.slug}`,
+      advertiserName: tenant.tradeName || tenant.name,
+      advertiserTenantId: tenantId,
+      active: true,
+      sortOrder: db.getMarketBanners().length + 1,
+      placement: 'stores',
+    } as any);
   }
-  if (!imageUrl || !String(imageUrl).trim()) {
-    return res.status(400).json({ error: 'IMAGE_REQUIRED', message: 'أضف صورة للبانر.' });
+
+  const record: any = {
+    id: newId('spot'),
+    tenantId,
+    bannerId: banner.id,
+    planId: plan.id,
+    days: plan.days,
+    amountSdg: plan.priceSdg,
+    paymentRef: paymentRef || 'بدون مرجع — صورة الإشعار',
+    slipUrl,
+    status: 'pending_review',
+    submittedAt: new Date().toISOString(),
+  };
+  (db.getSchema() as any).storeSpotPayments.unshift(record);
+  /*
+   * لا نكسر اشتراكاً سارياً عند طلب التجديد: البانر يبقى ظاهراً للجمهور حتى
+   * تعتمد الإدارة الطلب الجديد (الاعتماد يمتدّ من آخر نهاية). نضع حالة
+   * pending_review على البانر فقط إذا لم يكن هناك اشتراك ساري.
+   */
+  const prev = (banner as any).subscription as any;
+  const stillActive = !!prev && prev.status === 'active' && new Date(prev.endsAt).getTime() > Date.now();
+  if (!stillActive) {
+    banner.subscription = {
+      planId: plan.id,
+      startsAt: new Date().toISOString(),
+      endsAt: new Date().toISOString(), // يُضبط عند الاعتماد
+      amountSdg: plan.priceSdg,
+      paymentRef: record.paymentRef,
+      slipUrl,
+      status: 'pending_review',
+    } as any;
   }
-  const tenant = db.getSchema().tenants.find((t) => t.id === tenantId);
-  const banner = db.createMarketBanner({
-    title: String(title).trim(),
-    subtitle: subtitle ? String(subtitle).trim() : undefined,
-    imageUrl: String(imageUrl).trim(),
-    linkUrl: linkUrl ? String(linkUrl).trim() : undefined,
-    advertiserName: tenant?.tradeName || tenant?.name || 'متجر',
-    advertiserTenantId: tenantId,
-    active: true,
-    sortOrder: db.getMarketBanners().length + 1,
-  } as any);
+  db.commit();
+
   db.logAudit({
     tenantId,
     actorId: (req as AuthenticatedRequest).actorId || 'merchant',
     actorName: (req as any).actorName || 'التاجر',
-    action: 'CREATE_MARKET_BANNER',
+    action: 'REQUEST_STORE_SPOT',
     entity: 'MarketBanner',
     entityId: banner.id,
-    details: `أنشأ التاجر بانر واجهة «${banner.title}»`,
+    details: `طلب اشتراك ظهور المتجر (${plan.label}) — ${record.paymentRef}`,
   });
-  res.json({ success: true, banner });
+  res.json({ success: true, payment: record, message: 'أُرسل الطلب للإدارة للاعتماد.' });
 });
 
-apiRouter.put('/merchant/market-banners/:id', merchantAuthMiddleware, (req, res) => {
-  const tenantId = (req as AuthenticatedRequest).tenantId;
-  const mine = db.getMarketBannersForTenant(tenantId).find((b) => b.id === req.params.id);
-  if (!mine) {
-    return res.status(404).json({ error: 'NOT_FOUND', message: 'هذا البانر غير مرتبط بمتجرك.' });
+/** الإدارة: طابور طلبات اشتراك الظهور. */
+apiRouter.get('/admin/store-spots', adminAuthMiddleware, (_req, res) => {
+  const rows = ((db.getSchema() as any).storeSpotPayments || []).slice(0, 200).map((p: any) => {
+    const tenant = db.getTenant(p.tenantId);
+    return { ...p, tenantName: tenant?.tradeName || tenant?.name || p.tenantId };
+  });
+  res.json({ requests: rows });
+});
+
+/** الإدارة: اعتماد (يمدّد من آخر نهاية) أو رفض. */
+apiRouter.post('/admin/store-spots/:id/review', adminAuthMiddleware, (req, res) => {
+  const { decision, note } = req.body || {};
+  const schema: any = db.getSchema();
+  const payment = (schema.storeSpotPayments || []).find((p: any) => p.id === req.params.id);
+  if (!payment) return res.status(404).json({ error: 'NOT_FOUND', message: 'الطلب غير موجود.' });
+  if (payment.status !== 'pending_review') {
+    return res.status(400).json({ error: 'ALREADY_REVIEWED', message: 'تمت مراجعة هذا الطلب مسبقاً.' });
   }
-  const patch: any = {};
-  for (const key of ['title', 'subtitle', 'badge', 'imageUrl', 'linkUrl', 'active', 'sortOrder'] as const) {
-    if (req.body?.[key] !== undefined) {
-      patch[key] =
-        key === 'sortOrder' ? Number(req.body[key]) : key === 'active' ? !!req.body[key] : req.body[key];
+  const banner = (schema.marketBanners || []).find((b: any) => b.id === payment.bannerId);
+  const adminName = (req as any).adminName || 'إدارة سند';
+
+  if (decision === 'approve') {
+    const now = Date.now();
+    const currentEnd = banner?.subscription?.endsAt ? new Date(banner.subscription.endsAt).getTime() : 0;
+    const base = Math.max(currentEnd, now); // تجديد يضيف من آخر نهاية، لا يهدر الباقي
+    const endsAt = new Date(base + payment.days * 86400000).toISOString();
+    payment.status = 'approved';
+    payment.reviewedBy = adminName;
+    payment.reviewedAt = new Date().toISOString();
+    payment.note = note;
+    if (banner) {
+      banner.subscription = {
+        ...(banner.subscription || {}),
+        planId: payment.planId,
+        startsAt: banner.subscription?.startsAt || new Date(now).toISOString(),
+        endsAt,
+        amountSdg: payment.amountSdg,
+        status: 'active',
+        approvedBy: adminName,
+        approvedAt: new Date().toISOString(),
+      } as any;
+      banner.active = true;
+      banner.placement = 'stores';
     }
+    db.commit();
+    db.logAudit({
+      tenantId: payment.tenantId,
+      actorId: 'admin',
+      actorName: adminName,
+      action: 'APPROVE_STORE_SPOT',
+      entity: 'MarketBanner',
+      entityId: payment.bannerId,
+      details: `اعتمد اشتراك ظهور المتجر حتى ${endsAt.slice(0, 10)}`,
+    });
+    return res.json({ success: true, endsAt, banner });
   }
-  if (patch.title !== undefined && String(patch.title).trim().length < 3) {
-    return res.status(400).json({ error: 'TITLE_REQUIRED', message: 'عنوان البانر قصير جداً.' });
+
+  if (decision === 'reject') {
+    payment.status = 'rejected';
+    payment.reviewedBy = adminName;
+    payment.reviewedAt = new Date().toISOString();
+    payment.note = note;
+    if (banner?.subscription?.status === 'pending_review') {
+      banner.subscription.status = 'rejected';
+    }
+    db.commit();
+    db.logAudit({
+      tenantId: payment.tenantId,
+      actorId: 'admin',
+      actorName: adminName,
+      action: 'REJECT_STORE_SPOT',
+      entity: 'MarketBanner',
+      entityId: payment.bannerId,
+      details: `رفض اشتراك ظهور المتجر${note ? ` — ${note}` : ''}`,
+    });
+    return res.json({ success: true });
   }
-  if (patch.imageUrl !== undefined && !String(patch.imageUrl).trim()) {
-    return res.status(400).json({ error: 'IMAGE_REQUIRED', message: 'أضف صورة للبانر.' });
-  }
-  const updated = db.updateMarketBanner(req.params.id, patch);
-  if (!updated) return res.status(404).json({ error: 'NOT_FOUND', message: 'البانر غير موجود.' });
-  db.logAudit({
-    tenantId,
-    actorId: (req as AuthenticatedRequest).actorId || 'merchant',
-    actorName: (req as any).actorName || 'التاجر',
-    action: 'UPDATE_MARKET_BANNER',
-    entity: 'MarketBanner',
-    entityId: updated.id,
-    details: `عدّل التاجر بانر الواجهة «${updated.title}»`,
-  });
-  res.json({ success: true, banner: updated });
+
+  return res.status(400).json({ error: 'DECISION_REQUIRED', message: 'حدّد اعتماداً أو رفضاً.' });
 });
 
-apiRouter.delete('/merchant/market-banners/:id', merchantAuthMiddleware, (req, res) => {
-  const tenantId = (req as AuthenticatedRequest).tenantId;
-  const mine = db.getMarketBannersForTenant(tenantId).find((b) => b.id === req.params.id);
-  if (!mine) {
-    return res.status(404).json({ error: 'NOT_FOUND', message: 'هذا البانر غير مرتبط بمتجرك.' });
-  }
-  const ok = db.deleteMarketBanner(req.params.id);
-  if (!ok) return res.status(404).json({ error: 'NOT_FOUND', message: 'البانر غير موجود.' });
-  db.logAudit({
-    tenantId,
-    actorId: (req as AuthenticatedRequest).actorId || 'merchant',
-    actorName: (req as any).actorName || 'التاجر',
-    action: 'DELETE_MARKET_BANNER',
-    entity: 'MarketBanner',
-    entityId: req.params.id,
-    details: `حذف التاجر بانر الواجهة «${mine.title}»`,
-  });
-  res.json({ success: true });
-});
+
+
 
 apiRouter.get('/merchant/market-banners', merchantAuthMiddleware, (req, res) => {
   res.json({ banners: bannersForRequestTenant(req) });
