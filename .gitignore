@@ -36,3 +36,5 @@ native-wrapper/build/
 native-wrapper/.gradle/
 native-wrapper/sanad.props
 serve-local.ts
+# حزمة الخادم تُبنى في CI وعند النشر — لا تُرفع مع الكوميت
+api/index.js
