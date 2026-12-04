@@ -520,7 +520,7 @@ export const CentralAdminView: React.FC = () => {
                             }
                           }}
                           className={`rounded-lg px-1.5 py-0.5 text-[10.5px] font-black ${
-                            t.isVip ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-500 border border-slate-300'
+                            t.isVip ? 'bg-amber-500 text-slate-950' : 'vip-off-chip border border-slate-300 bg-slate-100 text-slate-600'
                           }`}
                           title="باقة VIP: تفتح للقطاعي التعامل مع المورد مباشرة"
                         >
