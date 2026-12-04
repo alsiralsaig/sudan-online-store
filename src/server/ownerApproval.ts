@@ -39,7 +39,32 @@ export interface OwnerApprovalRecord {
   usedAt?: string;
 }
 
-const TTL_MS = 2 * 60 * 60 * 1000; // ساعتان
+/**
+ * مدة صلاحية الطلب في انتظار موافقة المالك.
+ * كانت ساعتين: نافذة واسعة يستطيع فيها من يجلس على الجهاز بعد المالك استخدام
+ * تصريح لم يُستهلك بعد. صارت ١٥ دقيقة — تكفي المالك ليفتح جواله ويُدخل رمزه
+ * ثم يُكمل الحفظ بهدوء، وتقلّص نافذة إساءة الاستخدام إلى الربع الثامن.
+ */
+const TTL_MS = 15 * 60 * 1000; // ١٥ دقيقة
+
+/**
+ * مدة صلاحية التصريح **بعد موافقة المالك** (أقصر: الموافقة نفسها هي اللحظة
+ * الحسّاسة — الجهاز الذي وافق عليه المالك قد يبقى مفتوحاً). بعدها يُلغى
+ * التصريح ويحتاج طلباً جديداً.
+ */
+const APPROVED_TTL_MS = 10 * 60 * 1000; // ١٠ دقائق
+
+/** نهاية نافذة الطلب: أقرب المددتين. */
+function deadlineOf(rec: OwnerApprovalRecord): number {
+  const base = new Date(rec.approvedAt || rec.createdAt).getTime();
+  const original = new Date(rec.expiresAt).getTime();
+  const approvedDeadline = rec.approvedAt ? base + APPROVED_TTL_MS : Infinity;
+  return Math.min(original, approvedDeadline);
+}
+
+function isExpired(rec: OwnerApprovalRecord): boolean {
+  return deadlineOf(rec) < Date.now();
+}
 
 function samePermissions(left: string[], right: string[]): boolean {
   const a = [...new Set((left || []).map(String))].sort();
@@ -102,7 +127,7 @@ export function createApprovalRequest(input: {
       r.employeeRole === input.employeeRole &&
       samePermissions(r.permissions, input.permissions)
   );
-  if (dup && new Date(dup.expiresAt).getTime() > Date.now()) return dup;
+  if (dup && !isExpired(dup)) return dup;
 
   const now = Date.now();
   const record: OwnerApprovalRecord = {
@@ -143,7 +168,7 @@ export function approve(tenantId: string, id: string, approvedBy: string): Owner
   const rows = readAll();
   const rec = rows.find((r) => r.tenantId === tenantId && r.id === id);
   if (!rec || rec.status !== 'pending') return null;
-  if (new Date(rec.expiresAt).getTime() < Date.now()) return null;
+  if (isExpired(rec)) return null;
   rec.status = 'approved';
   rec.approvedAt = new Date().toISOString();
   rec.approvedBy = approvedBy;
@@ -189,7 +214,7 @@ export function consumeApproval(
   const rows = readAll();
   const rec = rows.find((r) => r.tenantId === tenantId && r.id === id);
   if (!rec) return { ok: false, error: 'طلب التصريح غير موجود.' };
-  if (new Date(rec.expiresAt).getTime() < Date.now()) return { ok: false, error: 'انتهت صلاحية طلب التصريح — اطلب تصريحاً جديداً من المالك.' };
+  if (isExpired(rec)) return { ok: false, error: 'انتهت صلاحية التصريح — اطلب تصريحاً جديداً من المالك.' };
   if (rec.status === 'pending') return { ok: false, error: 'لم يوافق المالك على هذا الطلب بعد.' };
   if (rec.status === 'rejected') return { ok: false, error: 'رفض المالك هذا الطلب.' };
   if (rec.status === 'used') return { ok: false, error: 'هذا التصريح استُخدم من قبل — اطلب تصريحاً جديداً.' };

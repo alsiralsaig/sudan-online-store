@@ -7303,7 +7303,17 @@ function findLink(data, retailerId, sourceItemId) {
 
 // src/server/ownerApproval.ts
 import crypto from "node:crypto";
-var TTL_MS = 2 * 60 * 60 * 1e3;
+var TTL_MS = 15 * 60 * 1e3;
+var APPROVED_TTL_MS = 10 * 60 * 1e3;
+function deadlineOf(rec) {
+  const base = new Date(rec.approvedAt || rec.createdAt).getTime();
+  const original = new Date(rec.expiresAt).getTime();
+  const approvedDeadline = rec.approvedAt ? base + APPROVED_TTL_MS : Infinity;
+  return Math.min(original, approvedDeadline);
+}
+function isExpired(rec) {
+  return deadlineOf(rec) < Date.now();
+}
 function samePermissions(left, right) {
   const a = [...new Set((left || []).map(String))].sort();
   const b = [...new Set((right || []).map(String))].sort();
@@ -7343,7 +7353,7 @@ function createApprovalRequest(input) {
   const dup = rows.find(
     (r) => r.tenantId === input.tenantId && r.status === "pending" && r.requestedById === input.requestedById && r.employeeName === input.employeeName.trim().slice(0, 120) && r.employeeRole === input.employeeRole && samePermissions(r.permissions, input.permissions)
   );
-  if (dup && new Date(dup.expiresAt).getTime() > Date.now()) return dup;
+  if (dup && !isExpired(dup)) return dup;
   const now = Date.now();
   const record = {
     id: `apr_${crypto.randomBytes(6).toString("hex")}`,
@@ -7380,7 +7390,7 @@ function approve(tenantId, id, approvedBy) {
   const rows = readAll();
   const rec = rows.find((r) => r.tenantId === tenantId && r.id === id);
   if (!rec || rec.status !== "pending") return null;
-  if (new Date(rec.expiresAt).getTime() < Date.now()) return null;
+  if (isExpired(rec)) return null;
   rec.status = "approved";
   rec.approvedAt = (/* @__PURE__ */ new Date()).toISOString();
   rec.approvedBy = approvedBy;
@@ -7419,7 +7429,7 @@ function consumeApproval(tenantId, id, expected) {
   const rows = readAll();
   const rec = rows.find((r) => r.tenantId === tenantId && r.id === id);
   if (!rec) return { ok: false, error: "\u0637\u0644\u0628 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." };
-  if (new Date(rec.expiresAt).getTime() < Date.now()) return { ok: false, error: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0637\u0644\u0628 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u2014 \u0627\u0637\u0644\u0628 \u062A\u0635\u0631\u064A\u062D\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B \u0645\u0646 \u0627\u0644\u0645\u0627\u0644\u0643." };
+  if (isExpired(rec)) return { ok: false, error: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u2014 \u0627\u0637\u0644\u0628 \u062A\u0635\u0631\u064A\u062D\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B \u0645\u0646 \u0627\u0644\u0645\u0627\u0644\u0643." };
   if (rec.status === "pending") return { ok: false, error: "\u0644\u0645 \u064A\u0648\u0627\u0641\u0642 \u0627\u0644\u0645\u0627\u0644\u0643 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628 \u0628\u0639\u062F." };
   if (rec.status === "rejected") return { ok: false, error: "\u0631\u0641\u0636 \u0627\u0644\u0645\u0627\u0644\u0643 \u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628." };
   if (rec.status === "used") return { ok: false, error: "\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0633\u062A\u064F\u062E\u062F\u0645 \u0645\u0646 \u0642\u0628\u0644 \u2014 \u0627\u0637\u0644\u0628 \u062A\u0635\u0631\u064A\u062D\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B." };
