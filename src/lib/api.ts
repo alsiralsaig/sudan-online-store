@@ -303,6 +303,17 @@ class ApiClient {
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    /*
+     * مسارات الإدارة: الرمز يُرسل دائماً كـBearer أيضاً.
+     * كان يُرسل على أندرويد فقط (where a header is used)؛ أما في المتصفح فكان
+     * يُترك للكوكي وحده. النتيجة: أي مسار إداري يُفتح في تبويب أو يُجرَّب من
+     * شريط العنوان يرجع 401 «يجب تسجيل دخول الإدارة أولاً» رغم أنك مسجّل.
+     * إرسال الرمز صراحةً لا يضرّ: الكوكي يبقى، والخادم يقبل أيهما.
+     */
+    const adminBearer =
+      endpoint.startsWith('/admin') || endpoint.startsWith('/tenants/list')
+        ? readStoredToken(ADMIN_TOKEN_KEY)
+        : '';
     if (this.isOffline() && !endpoint.startsWith('/storefront/')) {
       throw new Error('OFFLINE_MODE');
     }
@@ -312,6 +323,7 @@ class ApiClient {
       ...options,
       headers: {
         ...this.getHeaders(),
+        ...(adminBearer ? { authorization: `Bearer ${adminBearer}` } : {}),
         ...(options.headers || {}),
       },
     });

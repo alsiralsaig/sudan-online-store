@@ -864,7 +864,7 @@ export const BranchesEmployeesView: React.FC<BranchesEmployeesViewProps> = ({
                     </div>
                     {approvalMsg && <p className="text-rose-300">{approvalMsg}</p>}
                     <p className="text-[11px] text-slate-400">
-                      رقم الطلب: <span className="font-mono">{approvalId}</span> — صالح ساعتين.
+                      رقم الطلب: <span className="font-mono">{approvalId}</span> — صالح ١٥ دقيقة، وبعد موافقة المالك ١٠ دقائق فقط.
                     </p>
                   </>
                 )}
