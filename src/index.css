@@ -274,6 +274,46 @@
 }
 
 /* =========================================================================
+   شريط السياق (الفرع/المستخدم/العملة/خروج) في الوضع الداكن
+   -------------------------------------------------------------------------
+   الشكوى: «الكتابة على الوضع ليلي ما ظاهرة تماماً». السبب أن القاعدة أدناه
+   في (7) تلوي **كل** عنصر داخل .bg-sky-50 بلون فاتح (#e0f2fe):
+       [data-theme='dark'] .merchant-shell .bg-sky-50 * { color: … }
+   والشريط نفسه .bg-sky-50، بينما مربّعاته الأربعة **بيضاء** (.bg-white).
+   النتيجة: نص فاتح على أبيض = شبه غير مقروء (انظر لقطة 2026-12-04).
+   الحل: للشريط وحده نُعيد المربّعات داكنة ونصّها فاتحاً، فيصبح التباين مقصوداً
+   ومتّسقاً مع بقية الواجهة الليلية.
+   ========================================================================= */
+[data-theme='dark'] .merchant-shell .theme-context-bar {
+  background: #0b1220 !important;
+  border-color: #1e293b !important;
+  color: #e2e8f0 !important;
+}
+/* المربّعات: داكنة بدل الأبيض */
+[data-theme='dark'] .merchant-shell .theme-context-bar .ctx-chip {
+  background-color: #111c33 !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+/* كل نص داخلها فاتح وواضح */
+[data-theme='dark'] .merchant-shell .theme-context-bar .ctx-chip * {
+  color: #f1f5f9 !important;
+}
+/* الأيقونات تبقى بلونها المميّز (أزرق فاتح) بدل الأبيض */
+[data-theme='dark'] .merchant-shell .theme-context-bar svg {
+  color: #38bdf8 !important;
+}
+/* سطر «فواتير معلقة» */
+[data-theme='dark'] .merchant-shell .theme-context-bar .text-amber-800 {
+  color: #fbbf24 !important;
+}
+/* عناصر تحكّم المتصفح (قائمة الفرع/المستخدم) تتبع الثيم */
+[data-theme='dark'] .merchant-shell .theme-context-bar select option {
+  background-color: #0f172a !important;
+  color: #f1f5f9 !important;
+}
+
+/* =========================================================================
    وضوح النصوص (Contrast pass) — قواعد خارج الطبقات لتتغلّب على قواعد الثيم
    -------------------------------------------------------------------------
    الشكوى: «خطوط باهتة وغير واضحة». السبب أن قواعد الوضع الداكن في

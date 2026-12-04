@@ -8872,6 +8872,71 @@ const bannersForRequestTenant = (req: Request) => {
   return db.getMarketBannersForTenant(auth.tenantId);
 };
 
+/**
+ * إدارة بانرات الواجهة العامة من شاشة العرض نفسها (طلب المستخدم 2026-12-04:
+ * «في شاشة العرض الفوق ما في خيار أغيّر الشي المعروض أو أحذفه»).
+ * -------------------------------------------------------------------------
+ * البانرات في أعلى تطبيق الجمهور تُدار حالياً من لوحة الإدارة فقط
+ * (`/admin/market-banners`). هذه المسارات تسمح للتاجر — الذي يملك البانر
+ * (`advertiserTenantId` = متجره) — بتعديل عنوانه/صورته/رابطه أو إيقافه أو
+ * حذفه من نفس الشاشة، بلا الحاجة إلى دخول لوحة الإدارة.
+ *
+ * الأمان: `merchantAuthMiddleware` + التحقق أن البانر يخص نفس `tenantId`.
+ * البانرات العامة (بلا مالك) تبقى للإدارة وحدها.
+ */
+apiRouter.put('/merchant/market-banners/:id', merchantAuthMiddleware, (req, res) => {
+  const tenantId = (req as AuthenticatedRequest).tenantId;
+  const mine = db.getMarketBannersForTenant(tenantId).find((b) => b.id === req.params.id);
+  if (!mine) {
+    return res.status(404).json({ error: 'NOT_FOUND', message: 'هذا البانر غير مرتبط بمتجرك.' });
+  }
+  const patch: any = {};
+  for (const key of ['title', 'subtitle', 'badge', 'imageUrl', 'linkUrl', 'active', 'sortOrder'] as const) {
+    if (req.body?.[key] !== undefined) {
+      patch[key] =
+        key === 'sortOrder' ? Number(req.body[key]) : key === 'active' ? !!req.body[key] : req.body[key];
+    }
+  }
+  if (patch.title !== undefined && String(patch.title).trim().length < 3) {
+    return res.status(400).json({ error: 'TITLE_REQUIRED', message: 'عنوان البانر قصير جداً.' });
+  }
+  if (patch.imageUrl !== undefined && !String(patch.imageUrl).trim()) {
+    return res.status(400).json({ error: 'IMAGE_REQUIRED', message: 'أضف صورة للبانر.' });
+  }
+  const updated = db.updateMarketBanner(req.params.id, patch);
+  if (!updated) return res.status(404).json({ error: 'NOT_FOUND', message: 'البانر غير موجود.' });
+  db.logAudit({
+    tenantId,
+    actorId: (req as AuthenticatedRequest).actorId || 'merchant',
+    actorName: (req as any).actorName || 'التاجر',
+    action: 'UPDATE_MARKET_BANNER',
+    entity: 'MarketBanner',
+    entityId: updated.id,
+    details: `عدّل التاجر بانر الواجهة «${updated.title}»`,
+  });
+  res.json({ success: true, banner: updated });
+});
+
+apiRouter.delete('/merchant/market-banners/:id', merchantAuthMiddleware, (req, res) => {
+  const tenantId = (req as AuthenticatedRequest).tenantId;
+  const mine = db.getMarketBannersForTenant(tenantId).find((b) => b.id === req.params.id);
+  if (!mine) {
+    return res.status(404).json({ error: 'NOT_FOUND', message: 'هذا البانر غير مرتبط بمتجرك.' });
+  }
+  const ok = db.deleteMarketBanner(req.params.id);
+  if (!ok) return res.status(404).json({ error: 'NOT_FOUND', message: 'البانر غير موجود.' });
+  db.logAudit({
+    tenantId,
+    actorId: (req as AuthenticatedRequest).actorId || 'merchant',
+    actorName: (req as any).actorName || 'التاجر',
+    action: 'DELETE_MARKET_BANNER',
+    entity: 'MarketBanner',
+    entityId: req.params.id,
+    details: `حذف التاجر بانر الواجهة «${mine.title}»`,
+  });
+  res.json({ success: true });
+});
+
 apiRouter.get('/merchant/market-banners', merchantAuthMiddleware, (req, res) => {
   res.json({ banners: bannersForRequestTenant(req) });
 });

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { AuditLog, Branch, Employee, EmployeeRole } from '../../types/index.ts';
 import { api } from '../../lib/api.ts';
+import { MyBannersManager } from '../Common/MyBannersManager.tsx';
 import {
   PERM_DEFS,
   defaultPermissions,
@@ -890,6 +891,11 @@ export const BranchesEmployeesView: React.FC<BranchesEmployeesViewProps> = ({
           </form>
         </div>
       )}
+
+      {/* إدارة بانرات واجهة المتجر — الشريط الدوّار في أعلى تطبيق الجمهور */}
+      <div className="mt-4">
+        <MyBannersManager />
+      </div>
     </div>
   );
 };
