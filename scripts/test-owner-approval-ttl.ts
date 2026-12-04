@@ -13,8 +13,9 @@ function ok(name: string, pass: boolean, detail?: any) {
   console.log(`  ${pass ? '✅' : '❌'} ${name}${pass ? '' : ` — ${JSON.stringify(detail)}`}`);
 }
 
+// لا نحتاج إنشاء متجر فعلياً: التصاريح تُقرأ من مصفوفة ownerApprovals وحدها،
+// والاستعلامات تفلتر بـ tenantId. (db.createTenant غير موجود في هذه الطبقة.)
 const TENANT = 'tn_ttl_test';
-db.createTenant?.({ id: TENANT, name: 'متجر الاختبار', phone: '0900000000', plan: 'free' } as any);
 
 function makeReq(name = 'موظف الاختبار') {
   return createApprovalRequest({
