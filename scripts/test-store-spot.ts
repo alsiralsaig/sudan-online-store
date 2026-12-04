@@ -30,6 +30,9 @@ const { newMerchantCode, merchantCodeHash } = await import('../src/server/securi
 await db.init();
 const schema = db.getSchema() as any;
 const tenant = schema.tenants[0];
+const future = new Date(Date.now() + 120 * 86400000).toISOString();
+/* ملاحظة: getTenant يُرجع الكائن الحيّ المستخدم في الطلبات — لا schema.tenants */
+(db.getTenant(tenant.id) as any).subscriptionExpiresAt = future; // باقة المنصة سارية
 const code = newMerchantCode();
 db.setMerchantCode(tenant.id, merchantCodeHash(code)!);
 db.commit();
@@ -68,6 +71,7 @@ try {
 
   {
     const state = await call('/merchant/store-spot', 'GET', undefined, token);
+    ok('الأهلية: باقة المنصة سارية', state.body?.eligibility?.ok === true, state.body?.eligibility);
     ok('التاجر يرى اقتراح الاسم من سجله', !!state.body?.suggestion?.title, state.body?.suggestion);
     ok('ورابط صفحة متجره مقترح', String(state.body?.suggestion?.linkUrl || '').startsWith('/store/'), state.body?.suggestion?.linkUrl);
   }
@@ -148,6 +152,42 @@ try {
       const r = await call(path, method, method === 'DELETE' ? undefined : { title: 'محاولة', imageUrl: 'x' }, token);
       ok(`${method} ${path.split('/')[2]} غير متاح (404)`, r.status === 404, r.status);
     }
+  }
+
+  console.log('\n٦. شرط الأهلية: باقة المنصة منتهية ⇒ لا طلب ظهور');
+  {
+    (db.getTenant(tenant.id) as any).subscriptionExpiresAt = new Date(Date.now() - 3 * 86400000).toISOString();
+    db.commit();
+    await db.flush();
+    const blocked = await call('/merchant/store-spot/subscribe', 'POST', {
+      planId: 'spot_week', paymentRef: 'TRX-999',
+    }, token);
+    ok('مرفوض 403 (PLATFORM_SUBSCRIPTION_REQUIRED)', blocked.status === 403 && blocked.body?.error === 'PLATFORM_SUBSCRIPTION_REQUIRED', blocked.body?.error);
+
+    const state = await call('/merchant/store-spot', 'GET', undefined, token);
+    ok('التاجر يرى أنه غير مؤهل', state.body?.eligibility?.ok === false, state.body?.eligibility);
+  }
+
+  console.log('\n٧. الترتيب: الباقة الأعلى تتقدّم (ربع > شهر > أسبوع)');
+  {
+    (db.getTenant(tenant.id) as any).subscriptionExpiresAt = new Date(Date.now() + 120 * 86400000).toISOString();
+    db.commit();
+    await db.flush();
+    const adm = await call('/auth/admin/login', 'POST', { password: process.env.SANAD_ADMIN_PASSWORD });
+    const adminToken = adm.body?.token;
+    const order: any[] = [];
+    for (const planId of ['spot_week', 'spot_quarter'] as const) {
+      const r = await call('/merchant/store-spot/subscribe', 'POST', { planId, paymentRef: `TRX-${planId}` }, token);
+      const rv = await call(`/admin/store-spots/${r.body?.payment?.id}/review`, 'POST', { decision: 'approve' }, adminToken);
+      order.push({ planId, sortOrder: rv.body?.banner?.sortOrder });
+    }
+    const week = order.find((o) => o.planId === 'spot_week')?.sortOrder;
+    const quarter = order.find((o) => o.planId === 'spot_quarter')?.sortOrder;
+    ok('ربع سنوي يتقدّم على أسبوعي', quarter < week, { quarter, week });
+
+    const pub = await call('/market-banners');
+    const sorted = (pub.body?.banners || []).map((b: any) => b.sortOrder ?? 99);
+    ok('الشريط مرتّب تصاعدياً', sorted.every((v: number, i: number) => i === 0 || sorted[i - 1] <= v), sorted);
   }
 
   console.log(`\n🎉 نجحت ${passed} التحقّقات كلها.`);

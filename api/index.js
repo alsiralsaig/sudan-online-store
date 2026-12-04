@@ -14846,10 +14846,24 @@ var bannersForRequestTenant = (req) => {
   return db.getMarketBannersForTenant(auth.tenantId);
 };
 var SPOT_PLANS = [
-  { id: "spot_week", label: "\u0623\u0633\u0628\u0648\u0639", days: 7, priceSdg: 2500 },
-  { id: "spot_month", label: "\u0634\u0647\u0631", days: 30, priceSdg: 8e3 },
-  { id: "spot_quarter", label: "\u0663 \u0623\u0634\u0647\u0631", days: 90, priceSdg: 21e3 }
+  { id: "spot_week", label: "\u0623\u0633\u0628\u0648\u0639", days: 7, priceSdg: 2500, rank: 3 },
+  { id: "spot_month", label: "\u0634\u0647\u0631", days: 30, priceSdg: 8e3, rank: 2 },
+  { id: "spot_quarter", label: "\u0663 \u0623\u0634\u0647\u0631", days: 90, priceSdg: 21e3, rank: 1 }
 ];
+var tenantPlatformSubscriptionOk = (tenant) => {
+  const raw = tenant?.subscriptionExpiresAt;
+  if (!raw) return { ok: true, expiresAt: null };
+  const t = new Date(raw).getTime();
+  if (!Number.isFinite(t)) return { ok: true, expiresAt: null };
+  if (t <= Date.now()) {
+    return {
+      ok: false,
+      expiresAt: new Date(t).toISOString(),
+      reason: "\u0628\u0627\u0642\u0629 \u0633\u0646\u062F \u0644\u0645\u062A\u062C\u0631\u0643 \u0645\u0646\u062A\u0647\u064A\u0629 \u2014 \u062C\u062F\u0651\u062F \u0627\u0634\u062A\u0631\u0627\u0643 \u0627\u0644\u0645\u0646\u0635\u0629 \u0623\u0648\u0644\u0627\u064B \u062B\u0645 \u0627\u0637\u0644\u0628 \u0627\u0644\u0638\u0647\u0648\u0631."
+    };
+  }
+  return { ok: true, expiresAt: new Date(t).toISOString() };
+};
 apiRouter.get("/merchant/store-spot/plans", (_req, res) => {
   res.json({ plans: SPOT_PLANS, currency: "SDG" });
 });
@@ -14873,6 +14887,8 @@ apiRouter.get("/merchant/store-spot", merchantAuthMiddleware, (req, res) => {
      * اقتراحات جاهزة للتاجر: اسم المتجر كما هو في السجل، وشعاره إن وُجد،
      * ورابط صفحته. القرار النهائي للإدارة، لكن التاجر لا يبدأ من صفر.
      */
+    /** أهلية الظهور: باقة المنصة سارية؟ */
+    eligibility: tenantPlatformSubscriptionOk(tenant),
     suggestion: {
       title: tenant?.tradeName || tenant?.name || "",
       subtitle: tenant?.city ? `\u0645\u062A\u062C\u0631 \u0641\u064A ${tenant.city} \u2014 \u0639\u0644\u0649 \u0633\u0646\u062F` : "\u0645\u062A\u062C\u0631 \u0639\u0644\u0649 \u0633\u0646\u062F",
@@ -14900,6 +14916,10 @@ apiRouter.post("/merchant/store-spot/subscribe", merchantAuthMiddleware, async (
   }
   const tenant = db.getTenant(tenantId);
   if (!tenant) return res.status(404).json({ error: "TENANT_NOT_FOUND", message: "\u0627\u0644\u0645\u062A\u062C\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+  const eligibility = tenantPlatformSubscriptionOk(tenant);
+  if (!eligibility.ok) {
+    return res.status(403).json({ error: "PLATFORM_SUBSCRIPTION_REQUIRED", message: eligibility.reason });
+  }
   const banners = db.getMarketBannersForTenant(tenantId);
   let banner = banners[0];
   if (!banner) {
@@ -14997,6 +15017,8 @@ apiRouter.post("/admin/store-spots/:id/review", adminAuthMiddleware, (req, res) 
       };
       banner.active = true;
       banner.placement = "stores";
+      const planRank = SPOT_PLANS.find((p) => p.id === payment.planId)?.rank ?? 9;
+      banner.sortOrder = planRank;
       if (payment.title) banner.title = payment.title;
       if (payment.subtitle) banner.subtitle = payment.subtitle;
       if (payment.imageUrl) banner.imageUrl = payment.imageUrl;
