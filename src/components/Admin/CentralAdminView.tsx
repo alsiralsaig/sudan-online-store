@@ -36,6 +36,7 @@ import { MarketAdsAdminView } from './MarketAdsAdminView.tsx';
 import { MarketAuctionsAdminView } from './MarketAuctionsAdminView.tsx';
 import { TenantApplicationsAdminView } from './TenantApplicationsAdminView.tsx';
 import { MarketBannersAdminView } from './MarketBannersAdminView.tsx';
+import { MediaAuditView } from './MediaAuditView.tsx';
 import { NotificationBell } from '../Common/NotificationBell.tsx';
 import { toastError, toastSuccess, toastInfo, toastWarn } from '../../lib/toast.ts';
 
@@ -43,10 +44,10 @@ export const CentralAdminView: React.FC = () => {
   /* التبويب الافتراضي: قنوات التنبيه — أول ما يفتح المالك لوحة الإدارة
      بعد إلغاء إشعارات المتصفح يجد مكان ربط تلجرام مباشرة.
      ويمكن فتحه من رابط مباشر: ?app=super_admin&admin=channels */
-  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels' | 'payment_account' | 'contact_info' | 'subscriptions_deferred'>(() => {
+  const [activeTab, setActiveTab] = useState<'merchants' | 'payments_queue' | 'audit_trail' | 'receipt_settings' | 'promotions' | 'market_ads' | 'market_auctions' | 'tenant_requests' | 'banners' | 'channels' | 'payment_account' | 'contact_info' | 'subscriptions_deferred' | 'media_audit'>(() => {
     try {
       const fromUrl = new URLSearchParams(location.search).get('admin');
-      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info', 'subscriptions_deferred'];
+      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info', 'subscriptions_deferred', 'media_audit'];
       if (fromUrl && allowed.includes(fromUrl)) return fromUrl as any;
     } catch { /* بلا رابط */ }
     return 'channels';
@@ -57,7 +58,7 @@ export const CentralAdminView: React.FC = () => {
   // Notification taps can open a specific admin tab via ?tab=
   useEffect(() => {
     const applyTab = (tab: string) => {
-      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info', 'subscriptions_deferred'];
+      const allowed = ['merchants', 'payments_queue', 'audit_trail', 'receipt_settings', 'promotions', 'market_ads', 'market_auctions', 'tenant_requests', 'banners', 'channels', 'payment_account', 'contact_info', 'subscriptions_deferred', 'media_audit'];
       if (allowed.includes(tab)) setActiveTab(tab as any);
     };
     const fromUrl = new URLSearchParams(window.location.search).get('tab');
@@ -222,6 +223,7 @@ export const CentralAdminView: React.FC = () => {
     { id: 'market_auctions', label: 'مراجعة المزادات', count: null },
     { id: 'tenant_requests', label: 'طلبات المتاجر', count: null },
     { id: 'banners', label: 'بانرات السوق', count: null },
+    { id: 'media_audit', label: 'تدقيق إيصالات الدفع', count: null },
 
   ];
 
@@ -699,6 +701,7 @@ export const CentralAdminView: React.FC = () => {
       {activeTab === 'market_auctions' && <MarketAuctionsAdminView />}
       {activeTab === 'tenant_requests' && <TenantApplicationsAdminView />}
       {activeTab === 'banners' && <MarketBannersAdminView />}
+      {activeTab === 'media_audit' && <MediaAuditView />}
 
       {/* =========================================================================
           REVIEW PAYMENT MODAL
