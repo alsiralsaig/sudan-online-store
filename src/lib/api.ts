@@ -1670,6 +1670,22 @@ class ApiClient {
     return this.request('/merchant/market-banners');
   }
 
+  /**
+   * تعديل/حذف بانر الواجهة من تطبيق التاجر.
+   * الخادم يرفض أي بانر لا يخص متجر الطلب (advertiserTenantId)، فالتاجر
+   * يستطيع إدارة بانره المنشور في أعلى تطبيق الجمهور بلا لوحة الإدارة.
+   */
+  public async updateMyMarketBanner(id: string, patch: any): Promise<{ success: boolean; banner: any }> {
+    return this.request(`/merchant/market-banners/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  public async deleteMyMarketBanner(id: string): Promise<{ success: boolean }> {
+    return this.request(`/merchant/market-banners/${id}`, { method: 'DELETE' });
+  }
+
   /** Merchant: report for one of *my* banners (server rejects other stores' ids). */
   public async getMyMarketBannerReport(
     id: string,

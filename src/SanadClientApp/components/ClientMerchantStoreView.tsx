@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Loader2, MessageCircle, Package, MapPin, Phone, Store, Sparkles } from 'lucide-react';
+import { ArrowRight, Loader2, MessageCircle, Package, MapPin, Phone, Store, Sparkles, Maximize2 } from 'lucide-react';
 import { api } from '../../lib/api.ts';
 import { telHref, waHref } from '../../lib/contact.ts';
+import { ClientImageLightbox, type LightboxItem } from './ClientImageLightbox.tsx';
 
 interface StoreProduct {
   id: string;
@@ -23,6 +24,8 @@ export const ClientMerchantStoreView: React.FC<Props> = ({ slug, fallbackName, o
   const [error, setError] = useState('');
   const [store, setStore] = useState<any>(null);
   const [products, setProducts] = useState<StoreProduct[]>([]);
+  /* عرض الصورة بملء الشاشة: رقم الصنف داخل الشبكة (لا نُخزّن نسخة من البيانات) */
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,17 +148,26 @@ export const ClientMerchantStoreView: React.FC<Props> = ({ slug, fallbackName, o
           <>
             <p className="text-[11px] font-bold text-slate-600">{products.length} صنفاً في المتجر</p>
             <div className="grid grid-cols-2 gap-2.5">
-              {products.map((p) => (
+              {products.map((p, idx) => (
                 <div key={p.id} className="rounded-2xl bg-white border border-slate-200 overflow-hidden flex flex-col">
-                  <div className="aspect-[4/3] bg-slate-100 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setLightboxIndex(idx)}
+                    aria-label={`عرض صورة ${p.name} بملء الشاشة`}
+                    className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden active:opacity-90"
+                  >
                     {p.imageUrl ? (
-                      <img src={p.imageUrl} alt={p.name} className="w-full h-full object-cover"  referrerPolicy="no-referrer" />
+                      <img src={p.imageUrl} alt={p.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-slate-300">
                         <Package className="w-8 h-8" />
                       </div>
                     )}
-                  </div>
+                    {/* أيقونة تكبير صغيرة تُعلِم أن الصورة تُفتح */}
+                    <span className="absolute bottom-1.5 end-1.5 rounded-lg bg-black/55 px-1.5 py-1 text-[9px] font-bold text-white flex items-center gap-1">
+                      <Maximize2 className="w-3 h-3" /> عرض
+                    </span>
+                  </button>
                   <div className="p-2.5 flex-1 flex flex-col gap-1">
                     <h3 className="text-[12px] font-bold text-slate-900 line-clamp-2 leading-snug">{p.name}</h3>
                     {p.category ? <p className="text-[10px] text-slate-400">{p.category}</p> : null}
@@ -205,6 +217,25 @@ export const ClientMerchantStoreView: React.FC<Props> = ({ slug, fallbackName, o
           </>
         )}
       </div>
+
+      {/* عرض الصورة بملء الشاشة — الصورة كاملة بلا اقتصاص */}
+      {lightboxIndex !== null && products.length > 0 && (
+        <ClientImageLightbox
+          items={products.map<LightboxItem>((p) => ({
+            id: p.id,
+            imageUrl: p.imageUrl,
+            name: p.name,
+            price: p.sellingPriceSdg,
+            category: p.category,
+            compareAtPrice: Number((p as any).compareAtPriceSdg || 0),
+            waHref: phone
+              ? waHref(phone, `السلام عليكم، أريد «${p.name}» من متجر «${name}» عبر سند.`)
+              : undefined,
+          }))}
+          startIndex={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
+      )}
     </div>
   );
 };

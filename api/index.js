@@ -14827,6 +14827,56 @@ var bannersForRequestTenant = (req) => {
   const auth = req;
   return db.getMarketBannersForTenant(auth.tenantId);
 };
+apiRouter.put("/merchant/market-banners/:id", merchantAuthMiddleware, (req, res) => {
+  const tenantId = req.tenantId;
+  const mine = db.getMarketBannersForTenant(tenantId).find((b) => b.id === req.params.id);
+  if (!mine) {
+    return res.status(404).json({ error: "NOT_FOUND", message: "\u0647\u0630\u0627 \u0627\u0644\u0628\u0627\u0646\u0631 \u063A\u064A\u0631 \u0645\u0631\u062A\u0628\u0637 \u0628\u0645\u062A\u062C\u0631\u0643." });
+  }
+  const patch = {};
+  for (const key of ["title", "subtitle", "badge", "imageUrl", "linkUrl", "active", "sortOrder"]) {
+    if (req.body?.[key] !== void 0) {
+      patch[key] = key === "sortOrder" ? Number(req.body[key]) : key === "active" ? !!req.body[key] : req.body[key];
+    }
+  }
+  if (patch.title !== void 0 && String(patch.title).trim().length < 3) {
+    return res.status(400).json({ error: "TITLE_REQUIRED", message: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0628\u0627\u0646\u0631 \u0642\u0635\u064A\u0631 \u062C\u062F\u0627\u064B." });
+  }
+  if (patch.imageUrl !== void 0 && !String(patch.imageUrl).trim()) {
+    return res.status(400).json({ error: "IMAGE_REQUIRED", message: "\u0623\u0636\u0641 \u0635\u0648\u0631\u0629 \u0644\u0644\u0628\u0627\u0646\u0631." });
+  }
+  const updated = db.updateMarketBanner(req.params.id, patch);
+  if (!updated) return res.status(404).json({ error: "NOT_FOUND", message: "\u0627\u0644\u0628\u0627\u0646\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+  db.logAudit({
+    tenantId,
+    actorId: req.actorId || "merchant",
+    actorName: req.actorName || "\u0627\u0644\u062A\u0627\u062C\u0631",
+    action: "UPDATE_MARKET_BANNER",
+    entity: "MarketBanner",
+    entityId: updated.id,
+    details: `\u0639\u062F\u0651\u0644 \u0627\u0644\u062A\u0627\u062C\u0631 \u0628\u0627\u0646\u0631 \u0627\u0644\u0648\u0627\u062C\u0647\u0629 \xAB${updated.title}\xBB`
+  });
+  res.json({ success: true, banner: updated });
+});
+apiRouter.delete("/merchant/market-banners/:id", merchantAuthMiddleware, (req, res) => {
+  const tenantId = req.tenantId;
+  const mine = db.getMarketBannersForTenant(tenantId).find((b) => b.id === req.params.id);
+  if (!mine) {
+    return res.status(404).json({ error: "NOT_FOUND", message: "\u0647\u0630\u0627 \u0627\u0644\u0628\u0627\u0646\u0631 \u063A\u064A\u0631 \u0645\u0631\u062A\u0628\u0637 \u0628\u0645\u062A\u062C\u0631\u0643." });
+  }
+  const ok = db.deleteMarketBanner(req.params.id);
+  if (!ok) return res.status(404).json({ error: "NOT_FOUND", message: "\u0627\u0644\u0628\u0627\u0646\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+  db.logAudit({
+    tenantId,
+    actorId: req.actorId || "merchant",
+    actorName: req.actorName || "\u0627\u0644\u062A\u0627\u062C\u0631",
+    action: "DELETE_MARKET_BANNER",
+    entity: "MarketBanner",
+    entityId: req.params.id,
+    details: `\u062D\u0630\u0641 \u0627\u0644\u062A\u0627\u062C\u0631 \u0628\u0627\u0646\u0631 \u0627\u0644\u0648\u0627\u062C\u0647\u0629 \xAB${mine.title}\xBB`
+  });
+  res.json({ success: true });
+});
 apiRouter.get("/merchant/market-banners", merchantAuthMiddleware, (req, res) => {
   res.json({ banners: bannersForRequestTenant(req) });
 });
