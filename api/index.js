@@ -277,13 +277,14 @@ async function sendNtfy(title, body, opts = {}) {
     clearTimeout(timer);
   }
 }
-var topic, server, kindList2, ntfyConfigured, ntfyEnabledFor, DEDUPE_TTL_MS, MAX_CACHE, recent, recentlySent, RATE_WINDOW_MS, RATE_MAX, windowStart, windowCount, rateLimited, CLAIM_TABLE, claimTableReady, ntfyStatus;
+var DEFAULT_TOPIC, topic, server, kindList2, ntfyConfigured, ntfyEnabledFor, DEDUPE_TTL_MS, MAX_CACHE, recent, recentlySent, RATE_WINDOW_MS, RATE_MAX, windowStart, windowCount, rateLimited, CLAIM_TABLE, claimTableReady, ntfyStatus;
 var init_ntfy = __esm({
   "src/server/ntfy.ts"() {
     init_pg();
-    topic = () => String(process.env.NTFY_TOPIC || "koff").trim();
+    DEFAULT_TOPIC = "sanad-alerts-x7k2m9";
+    topic = () => String(process.env.NTFY_TOPIC || DEFAULT_TOPIC).trim();
     server = () => String(process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
-    kindList2 = () => String(process.env.NTFY_KINDS || "none").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+    kindList2 = () => String(process.env.NTFY_KINDS || "all").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
     ntfyConfigured = () => {
       const t = topic();
       return !!t && t !== "koff" && t !== "off" && t !== "none";
@@ -6115,17 +6116,26 @@ async function notify(input) {
       return existing;
     }
   }
-  const notification = db.createNotification({
-    dedupeKey: input.dedupeKey,
-    app: input.app,
-    kind: input.kind,
-    title: input.title,
-    body: input.body,
-    linkTab: input.linkTab,
-    recipientToken: input.recipientToken,
-    tenantId: input.tenantId
-  });
-  await sendPush(input, notification).catch((err) => {
+  const apps = Array.from(
+    /* @__PURE__ */ new Set([input.app, "admin", "client"])
+  );
+  if (input.tenantId) apps.push("merchant");
+  let notification = null;
+  for (const app of apps) {
+    const created = db.createNotification({
+      dedupeKey: app === input.app ? input.dedupeKey : input.dedupeKey ? `${input.dedupeKey}|${app}` : void 0,
+      app,
+      kind: input.kind,
+      title: input.title,
+      body: input.body,
+      linkTab: input.linkTab,
+      recipientToken: input.recipientToken,
+      tenantId: input.tenantId
+    });
+    if (!notification) notification = created;
+  }
+  const primary = notification;
+  await sendPush(input, primary).catch((err) => {
     console.warn("[push] send failed:", err?.message || err);
   });
   await db.flush({ lock: false }).catch(() => {
@@ -6142,7 +6152,7 @@ ${input.body}`).catch((err) => {
       console.warn("[ntfy] send failed:", err?.message || err);
     });
   }
-  return notification;
+  return primary;
 }
 var pushDisabled = () => String(process.env.PUSH_NOTIFICATIONS || "disabled").trim().toLowerCase() !== "enabled";
 async function sendPush(input, notification) {
