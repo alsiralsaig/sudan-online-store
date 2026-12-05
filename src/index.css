@@ -621,3 +621,67 @@ textarea::placeholder {
   color: #e2e8f0 !important;
   border-color: #1e293b !important;
 }
+
+/* =========================================================================
+   الوضع الليلي — الطبقة الشاملة v3: الأسطح الملوّنة والرمادية الفاتحة
+   -------------------------------------------------------------------------
+   الشكوى (2026-12-05): زر «تراجع» في نافذة تأكيد حذف الصنف يظهر مستطيلاً
+   أبيض بلا نص. السبب: `bg-slate-200` لم يكن مشمولاً بالعكس، بينما قواعد
+   الوضع الداكن تجبر `text-slate-800` ليصير فاتحاً ⇒ أبيض على أبيض.
+   القاعدة الآن: كل سطح فاتح (slate-200/300 والألوان 50/100) يُعكس داكناً،
+   ونصّه فاتح — في التطبيقات الثلاثة.
+   ========================================================================= */
+[data-theme="dark"] .merchant-shell .bg-slate-200,
+[data-theme="dark"] .merchant-shell .bg-slate-300,
+[data-theme="dark"] .super-admin-shell .bg-slate-200,
+[data-theme="dark"] .super-admin-shell .bg-slate-300,
+[data-theme="dark"] .client-shell .bg-slate-200,
+[data-theme="dark"] .client-shell .bg-slate-300 {
+  background-color: #334155 !important;
+  border-color: #475569 !important;
+  color: #f8fafc !important;
+}
+
+/* الألوان الفاتحة داخل التاجر والجمهور (نفس معالجة لوحة الإدارة) */
+[data-theme="dark"] .merchant-shell .bg-emerald-50,
+[data-theme="dark"] .merchant-shell .bg-emerald-100,
+[data-theme="dark"] .client-shell .bg-emerald-50,
+[data-theme="dark"] .client-shell .bg-emerald-100 { background-color: #062e24 !important; }
+[data-theme="dark"] .merchant-shell .bg-sky-50,
+[data-theme="dark"] .merchant-shell .bg-sky-100,
+[data-theme="dark"] .client-shell .bg-sky-50,
+[data-theme="dark"] .client-shell .bg-sky-100 { background-color: #0b2740 !important; }
+[data-theme="dark"] .merchant-shell .bg-amber-50,
+[data-theme="dark"] .merchant-shell .bg-amber-100,
+[data-theme="dark"] .client-shell .bg-amber-50,
+[data-theme="dark"] .client-shell .bg-amber-100 { background-color: #3a2606 !important; }
+[data-theme="dark"] .merchant-shell .bg-rose-50,
+[data-theme="dark"] .merchant-shell .bg-rose-100,
+[data-theme="dark"] .client-shell .bg-rose-50,
+[data-theme="dark"] .client-shell .bg-rose-100 { background-color: #3b0d14 !important; }
+
+/* ونصّها فاتح واضح (يشمل أي عنصر داخلها) */
+[data-theme="dark"] .merchant-shell .bg-emerald-50 *,
+[data-theme="dark"] .merchant-shell .bg-emerald-100 *,
+[data-theme="dark"] .client-shell .bg-emerald-50 *,
+[data-theme="dark"] .client-shell .bg-emerald-100 * { color: #d1fae5 !important; }
+[data-theme="dark"] .merchant-shell .bg-sky-50 *,
+[data-theme="dark"] .merchant-shell .bg-sky-100 *,
+[data-theme="dark"] .client-shell .bg-sky-50 *,
+[data-theme="dark"] .client-shell .bg-sky-100 * { color: #e0f2fe !important; }
+[data-theme="dark"] .merchant-shell .bg-amber-50 *,
+[data-theme="dark"] .merchant-shell .bg-amber-100 *,
+[data-theme="dark"] .client-shell .bg-amber-50 *,
+[data-theme="dark"] .client-shell .bg-amber-100 * { color: #fef3c7 !important; }
+[data-theme="dark"] .merchant-shell .bg-rose-50 *,
+[data-theme="dark"] .merchant-shell .bg-rose-100 *,
+[data-theme="dark"] .client-shell .bg-rose-50 *,
+[data-theme="dark"] .client-shell .bg-rose-100 * { color: #ffe4e6 !important; }
+
+/* أزرار الإلغاء/التراجع: نص واضح على أي سطح */
+[data-theme="dark"] .bg-slate-200.text-slate-800,
+[data-theme="dark"] .bg-slate-300.text-slate-800,
+[data-theme="dark"] button.bg-slate-200,
+[data-theme="dark"] button.bg-slate-300 {
+  color: #f8fafc !important;
+}
