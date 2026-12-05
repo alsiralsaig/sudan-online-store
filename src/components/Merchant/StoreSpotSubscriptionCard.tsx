@@ -122,7 +122,7 @@ export const StoreSpotSubscriptionCard: React.FC = () => {
   const pending = sub?.status === 'pending_review';
 
   return (
-    <div className="rounded-2xl border border-amber-200 bg-gradient-to-b from-amber-50 to-white p-3.5 space-y-3" dir="rtl">
+    <div className="spot-card rounded-2xl border border-amber-200 bg-gradient-to-b from-amber-50 to-white p-3.5 space-y-3" dir="rtl">
       <div className="flex items-start gap-2">
         <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
           <Megaphone className="w-5 h-5" />
