@@ -120,6 +120,13 @@ export const MerchantAdsView: React.FC<Props> = ({ storeName: storeNameProp, sto
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {/* إعلان منتج جديد — كان الوصول إليه عبر زر فارغ فقط */}
+            <button
+              onClick={() => setCreateOpen(true)}
+              className="px-3 py-2 rounded-xl text-xs font-black bg-emerald-600 text-white hover:bg-emerald-500 flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" /> إعلان جديد
+            </button>
             <button
               onClick={load}
               className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 flex items-center gap-1.5"

@@ -685,3 +685,50 @@ textarea::placeholder {
 [data-theme="dark"] button.bg-slate-300 {
   color: #f8fafc !important;
 }
+
+/* =========================================================================
+   الوضع الليلي — الطبقة الشاملة v4: التدرّجات اللونية
+   -------------------------------------------------------------------------
+   الشكوى (2026-12-05): عنوان بطاقة «ظهور متجرك في الشريط العلوي» باهت.
+   السبب أن الخلفية تدرّج `from-amber-50 to-white` ولم تُشمَل بالعكس، بينما
+   قاعدة الوضع الداكن تجبر النص على اللون الفاتح ⇒ فاتح على فاتح.
+   القاعدة الآن: أي عنصر ذي تدرّج فاتح في الوضع الداكن يُعطى خلفية داكنة
+   صريحة (نُبطل التدرّج) ونصّه فاتح — في التطبيقات الثلاثة.
+   ========================================================================= */
+[data-theme="dark"] .merchant-shell .from-amber-50,
+[data-theme="dark"] .merchant-shell .from-sky-50,
+[data-theme="dark"] .merchant-shell .from-emerald-50,
+[data-theme="dark"] .merchant-shell .from-teal-50,
+[data-theme="dark"] .merchant-shell .from-slate-50,
+[data-theme="dark"] .super-admin-shell .from-amber-50,
+[data-theme="dark"] .super-admin-shell .from-sky-50,
+[data-theme="dark"] .super-admin-shell .from-emerald-50,
+[data-theme="dark"] .client-shell .from-amber-50,
+[data-theme="dark"] .client-shell .from-sky-50,
+[data-theme="dark"] .client-shell .from-emerald-50,
+[data-theme="dark"] .client-shell .from-teal-50 {
+  background-image: none !important;
+  background-color: #0f172a !important;
+}
+
+/* بطاقة اشتراك الظهور: داكنة بحدود ذهبية ونص فاتح */
+[data-theme="dark"] .merchant-shell .spot-card {
+  background-image: none !important;
+  background-color: #0f172a !important;
+  border-color: #78350f !important;
+}
+[data-theme="dark"] .merchant-shell .spot-card h3,
+[data-theme="dark"] .merchant-shell .spot-card p,
+[data-theme="dark"] .merchant-shell .spot-card span,
+[data-theme="dark"] .merchant-shell .spot-card label,
+[data-theme="dark"] .merchant-shell .spot-card b { color: #f1f5f9 !important; }
+[data-theme="dark"] .merchant-shell .spot-card .text-slate-600,
+[data-theme="dark"] .merchant-shell .spot-card .text-slate-500,
+[data-theme="dark"] .merchant-shell .spot-card .text-slate-700 { color: #cbd5e1 !important; }
+
+/* إشعارات الجرس: صندوق «تصلك على تلجرام» فاتح داخل شاشة داكنة */
+[data-theme="dark"] .merchant-shell .bg-emerald-50\/60,
+[data-theme="dark"] .super-admin-shell .bg-emerald-50\/60,
+[data-theme="dark"] .client-shell .bg-emerald-50\/60 {
+  background-color: #062e24 !important;
+}
