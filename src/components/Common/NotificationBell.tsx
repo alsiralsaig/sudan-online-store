@@ -393,7 +393,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             <p className="text-[10px] leading-relaxed text-emerald-900 font-bold flex items-start gap-1">
               <Send className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-700" />
               <span>
-                كل التنبيهات تظهر <b>هنا داخل التطبيق</b> فوراً — وتلجرام قناة إضافية لمن يريدها.
+                كل التنبيهات تظهر <b>هنا داخل التطبيق</b> فوراً. وللتنبيه خارج التطبيق
+                فعّل <b>قناة سند على تطبيق ntfy</b> — بلا حساب ولا رسوم.
               </span>
             </p>
           </div>

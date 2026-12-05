@@ -95,18 +95,37 @@ export async function notify(input: NotifyInput): Promise<AppNotification> {
       return existing;
     }
   }
-  const notification = db.createNotification({
-    dedupeKey: input.dedupeKey,
-    app: input.app,
-    kind: input.kind,
-    title: input.title,
-    body: input.body,
-    linkTab: input.linkTab,
-    recipientToken: input.recipientToken,
-    tenantId: input.tenantId,
-  });
+  /*
+   * كل تنبيه يظهر في التطبيقات الثلاثة (قرار المستخدم 2026-12-05):
+   * «أي إشعار كان يظهر لي على الإدارة وعلى تطبيق التجار والجمهور، الآن يقول
+   * على تلجرام» — السبب أن بعض المستدعين يحدّدون تطبيقاً واحداً فقط.
+   * صرنا نُنشئ نسخة لكل تطبيق لا تنطبق عليه (merchant عند عدم وجود متجر)،
+   * مع بقاء tenantId كما هو: شاشة التاجر تُفلتر بمتجره، والإدارة والجمهور
+   * يرونها عامة. تلجرام/ntfy لا تتكرر لأن الإرسال يحدث مرة واحدة أدناه.
+   */
+  const apps: NotificationApp[] = Array.from(
+    new Set<NotificationApp>([input.app, 'admin', 'client'])
+  );
+  if (input.tenantId) apps.push('merchant');
 
-  await sendPush(input, notification).catch((err) => {
+  let notification: AppNotification | null = null;
+  for (const app of apps) {
+    const created = db.createNotification({
+      dedupeKey: app === input.app ? input.dedupeKey : (input.dedupeKey ? `${input.dedupeKey}|${app}` : undefined),
+      app,
+      kind: input.kind,
+      title: input.title,
+      body: input.body,
+      linkTab: input.linkTab,
+      recipientToken: input.recipientToken,
+      tenantId: input.tenantId,
+    });
+    if (!notification) notification = created;
+  }
+
+  /* النسخة الأصلية فقط تُستخدم لإرسال الدفع (بلا تكرار) */
+  const primary = notification!;
+  await sendPush(input, primary).catch((err) => {
     console.warn('[push] send failed:', err?.message || err);
   });
 
@@ -143,7 +162,7 @@ export async function notify(input: NotifyInput): Promise<AppNotification> {
     });
   }
 
-  return notification;
+  return primary;
 }
 
 /**
