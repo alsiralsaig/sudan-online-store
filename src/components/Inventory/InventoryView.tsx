@@ -1453,8 +1453,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </p>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              {/*
+                على الجوال عمود واحد: الصور بعرض كامل والفيديو تحتها.
+                كان `grid-cols-2` دائماً، فتزاحم عمودا الصور والفيديو في نصف
+                الشاشة وتداخل نص «ستوديو/تصوير» مع عنوان «فيديو قصير».
+              */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block font-semibold text-slate-700 mb-1">صور الصنف (حتى 4):</label>
                   <ProductImagePicker
                     primary={newImageUrl}
@@ -1516,7 +1521,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     </div>
                   </div>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block font-semibold text-slate-700 mb-1">
                     فيديو قصير (حتى {PRODUCT_VIDEO_MAX_SECONDS} ثوانٍ):
                   </label>

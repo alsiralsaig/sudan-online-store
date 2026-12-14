@@ -732,3 +732,41 @@ textarea::placeholder {
 [data-theme="dark"] .client-shell .bg-emerald-50\/60 {
   background-color: #062e24 !important;
 }
+
+/*
+ * حقول التاريخ والوقت — اتجاه ثابت LTR (v5)
+ * ---------------------------------------------------------------------------
+ * المشكلة من لقطة 2026-12-13: في نموذج «إضافة صنف جديد» كان حقل «تاريخ
+ * الإنتاج/الانتهاء» يعرض «موي / رهش / قنس» = «يوم / شهر / سنة» معكوسة.
+ * السبب ليس في الحقل نفسه بل في `direction: rtl` الموروث على `body`:
+ * متصفح كروم يبني أجزاء حقل التاريخ (اليوم/الشهر/السنة) بترتيب منطقي ثم
+ * يعكس ترتيبها البصري داخل حاوية RTL، فيُقرأ الناتج من اليسار لليمين
+ * كأنه مقلوب. الحل القياسي: اعطِ حقل التاريخ/الوقت اتجاه LTR مستقلاً
+ * (isolate) حتى لا تتأثر أجزاؤه باتجاه الصفحة — مع محاذاة يمين ليبدو
+ * في مكانه الطبيعي داخل نموذج عربي.
+ * يشمل أيضاً أي `input[type=date|time|datetime-local|month|week]` يُضاف
+ * مستقبلاً، فلا تتكرر المشكلة.
+ */
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+input[type="month"],
+input[type="week"] {
+  direction: ltr;
+  text-align: right;
+  unicode-bidi: isolate;
+}
+/* داخل الحقل نفسه: أجزاء التاريخ تُقرأ من اليسار */
+input[type="date"]::-webkit-datetime-edit,
+input[type="time"]::-webkit-datetime-edit,
+input[type="datetime-local"]::-webkit-datetime-edit {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+/* أيقونة التقويم تبقى في الحافة اليمنى كما اعتاد المستخدم */
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  margin-inline-start: 0;
+  margin-inline-end: 0;
+}

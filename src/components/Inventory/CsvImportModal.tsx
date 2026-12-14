@@ -66,8 +66,6 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  if (!isOpen) return null;
-
   /*
    * الوضع الثالث: قائمة الأصناف في صورة دفتر أو ملصقات.
    * ---------------------------------------------------------------------
@@ -80,6 +78,18 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState('');
   const aiCameraRef = useRef<boolean>(false);
+
+  /*
+   * ⚠️ لا تُرجِع null قبل هذا السطر.
+   * ---------------------------------------------------------------------
+   * كان `if (!isOpen) return null;` مكتوباً قبل هوكات (aiImages / aiBusy /
+   * aiError / aiCameraRef). عند أول فتح للنافذة يمرّ المكوّن من ٨ هوكات إلى
+   * ١٢ هوكاً في الرندر نفسه ⇒ React يرمي Error #310
+   * («Rendered more hooks than during the previous render») وتسقط شاشة
+   * «المخزون والمنتجات» كلها على شاشة «صار خطأ غير متوقع».
+   * القاعدة: كل الهوكات أولاً، ثم أي خروج مبكر.
+   */
+  if (!isOpen) return null;
 
   const toDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
