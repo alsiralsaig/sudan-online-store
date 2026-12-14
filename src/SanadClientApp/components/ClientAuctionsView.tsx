@@ -3,6 +3,7 @@ import {
   Gavel, Plus, X, ImagePlus, Video, Camera, Check, Trash2, Clock, Trophy, RefreshCw, Sparkles,
 } from 'lucide-react';
 import { api } from '../../lib/api.ts';
+import { uploadProductImage, uploadProductVideo } from '../../lib/uploadProductMedia.ts';
 
 /**
  * المزادات — قائمة حقيقية من السيرفر + إنشاء مزاد بصور متعددة وفيديو.
@@ -73,6 +74,43 @@ const fileToVideoDataUrl = (file: File, maxBytes = 8 * 1024 * 1024): Promise<str
     reader.onerror = () => reject(new Error('read'));
     reader.readAsDataURL(file);
   });
+
+/**
+ * رفع وسائط المزاد إلى /api/media: نحوّل كل data: URL إلى ملف ثم نستخدم نفس
+ * مسار رفع صور/فيديو الأصناف (ضغط + حدود الحجم + أجزاء للفيديو).
+ * يعيد روابط https جاهزة للحفظ في المزاد.
+ */
+const dataUrlToFile = (dataUrl: string, name: string): File => {
+  const [head, body] = dataUrl.split(',');
+  const mime = /data:([^;]+)/.exec(head)?.[1] || 'image/jpeg';
+  const bin = atob(body || '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], name, { type: mime });
+};
+
+const uploadAuctionMedia = async (
+  images: string[],
+  videoUrl: string
+): Promise<{ images: string[]; videoUrl?: string }> => {
+  const out: string[] = [];
+  for (let i = 0; i < images.length; i++) {
+    const src = images[i];
+    if (/^https?:/i.test(src)) { out.push(src); continue; }
+    if (!src.startsWith('data:image')) continue;
+    const file = dataUrlToFile(src, `auction-${i + 1}.jpg`);
+    out.push(await uploadProductImage(file));
+  }
+  let outVideo: string | undefined;
+  if (videoUrl) {
+    if (/^https?:/i.test(videoUrl)) outVideo = videoUrl;
+    else if (videoUrl.startsWith('data:video')) {
+      const file = dataUrlToFile(videoUrl, 'auction-video.mp4');
+      outVideo = await uploadProductVideo(file);
+    }
+  }
+  return { images: out, videoUrl: outVideo };
+};
 
 /** صورة من عنصر فيديو (معاينة الكاميرا) → data URL مضغوطة */
 const videoFrameToDataUrl = (video: HTMLVideoElement, maxSide = 900): string => {
@@ -308,6 +346,12 @@ const CreateAuctionModal: React.FC<{
   const [videoUrl, setVideoUrl] = useState('');
   /* زر واحد يفتح اختيار: تصوير بالكاميرا أو اختيار من الاستوديو (صور أو فيديو) */
   const [mediaMenu, setMediaMenu] = useState(false);
+  /*
+   * الصور/الفيديو تُخزَّن محلياً كـ data: URL للمعاينة الفورية، ثم تُرفع إلى
+   * /api/media عند النشر. قبل هذا الإصلاح كان النشر يرسل base64 خاماً داخل
+   * جسم الطلب: الخادم يرفض `data:` في حقل الصور (يقبل https فقط) فتُحفظ
+   * الصور مفقودة أو يفشل الطلب. الآن كل صورة تُرفع أولاً ثم يُرسل رابطها.
+   */
   const cameraInput = useRef<HTMLInputElement | null>(null);
   const galleryInput = useRef<HTMLInputElement | null>(null);
   const videoInput = useRef<HTMLInputElement | null>(null);
@@ -444,13 +488,18 @@ const CreateAuctionModal: React.FC<{
     setBusy(true);
     try {
       const endsAt = new Date(Date.now() + Math.max(1, Number(hours) || 24) * 36e5).toISOString();
+      /*
+       * ارفع الصور والفيديو إلى /api/media أولاً، ثم أرسل روابط https قصيرة
+       * بدل base64 (كان جسم الطلب ضخماً والخادم يرفض data: في حقل الصور).
+       */
+      const uploaded = await uploadAuctionMedia(images, videoUrl);
       await api.createMarketAuction({
         title: title.trim(),
         description: description.trim(),
         startPriceSdg: Number(startPrice),
         minIncrementSdg: Number(increment) || undefined,
-        images,
-        videoUrl: videoUrl.trim() || undefined,
+        images: uploaded.images,
+        videoUrl: uploaded.videoUrl,
         city: city.trim(),
         phone: phone.trim(),
         storeName: 'مزاد فردي',
@@ -777,7 +826,7 @@ const CreateAuctionModal: React.FC<{
             disabled={busy}
             className="w-full py-3 rounded-xl bg-emerald-700 text-white text-sm font-black disabled:bg-slate-300"
           >
-            {busy ? 'جارٍ النشر…' : 'نشر المزاد'}
+            {busy ? 'جارٍ رفع الوسائط ونشر المزاد…' : 'نشر المزاد'}
           </button>
         </div>
       </div>

@@ -7684,9 +7684,15 @@ apiRouter.post('/market/auctions', async (req, res) => {
     : typeof b.imageUrl === 'string' && b.imageUrl
       ? [b.imageUrl]
       : [];
+  /*
+   * الصور المقبولة: رابط https، أو صورة data: (توافق قديم)، أو مسار الوسائط
+   * الداخلي `/api/media/<id>` — وهو ما يعيده /api/media فعلياً عند الرفع.
+   * كان الفلتر يرفض `/api/media/...` فتصل الصور مرفوعة ثم تُحذف من الطلب
+   * ويرد الخادم «أضف صورة واحدة على الأقل». (2026-12-13)
+   */
   const images = rawImages
     .map((u) => String(u || '').trim())
-    .filter((u) => /^(https?:|data:image)/.test(u))
+    .filter((u) => /^(https?:|data:image|\/api\/media\/)/.test(u))
     .slice(0, 6);
 
   if (!images.length) {
@@ -7704,7 +7710,8 @@ apiRouter.post('/market/auctions', async (req, res) => {
         ? Number(b.minIncrementSdg)
         : Math.max(1000, Math.round(startPriceSdg * 0.02)),
     images,
-    videoUrl: typeof b.videoUrl === 'string' && /^https?:/.test(b.videoUrl) ? b.videoUrl : undefined,
+    /* الفيديو كذلك: https أو مسار /api/media الذي يعيده الرفع */
+    videoUrl: typeof b.videoUrl === 'string' && /^(https?:|\/api\/media\/)/.test(b.videoUrl) ? b.videoUrl : undefined,
     city: String(b.city || ''),
     phone: String(b.phone || ''),
     whatsapp: String(b.whatsapp || ''),

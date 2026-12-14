@@ -13884,7 +13884,7 @@ apiRouter.post("/market/auctions", async (req, res) => {
     return res.status(400).json({ success: false, message: "\u062D\u062F\u0651\u062F \u0648\u0642\u062A \u0627\u0646\u062A\u0647\u0627\u0621 \u0627\u0644\u0645\u0632\u0627\u062F." });
   }
   const rawImages = Array.isArray(b.images) ? b.images : typeof b.imageUrl === "string" && b.imageUrl ? [b.imageUrl] : [];
-  const images = rawImages.map((u) => String(u || "").trim()).filter((u) => /^(https?:|data:image)/.test(u)).slice(0, 6);
+  const images = rawImages.map((u) => String(u || "").trim()).filter((u) => /^(https?:|data:image|\/api\/media\/)/.test(u)).slice(0, 6);
   if (!images.length) {
     return res.status(400).json({ success: false, message: "\u0623\u0636\u0641 \u0635\u0648\u0631\u0629 \u0648\u0627\u062D\u062F\u0629 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0644\u0644\u0645\u0632\u0627\u062F." });
   }
@@ -13896,7 +13896,8 @@ apiRouter.post("/market/auctions", async (req, res) => {
     startPriceSdg,
     minIncrementSdg: Number.isFinite(Number(b.minIncrementSdg)) && Number(b.minIncrementSdg) > 0 ? Number(b.minIncrementSdg) : Math.max(1e3, Math.round(startPriceSdg * 0.02)),
     images,
-    videoUrl: typeof b.videoUrl === "string" && /^https?:/.test(b.videoUrl) ? b.videoUrl : void 0,
+    /* الفيديو كذلك: https أو مسار /api/media الذي يعيده الرفع */
+    videoUrl: typeof b.videoUrl === "string" && /^(https?:|\/api\/media\/)/.test(b.videoUrl) ? b.videoUrl : void 0,
     city: String(b.city || ""),
     phone: String(b.phone || ""),
     whatsapp: String(b.whatsapp || ""),
