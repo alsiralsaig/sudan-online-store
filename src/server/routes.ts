@@ -8655,7 +8655,12 @@ apiRouter.get('/push/public-key', (_req, res) => {
 
 apiRouter.get('/notifications', (req, res, next) => {
   const app = notificationAppOf(req.query.app);
-  const load = () => {
+  /*
+   * الجرس يسأل كل فترة — نقرأ جدول الإشعارات وحده بدل قراءة القاعدة كلها
+   * (٤٠ جدولاً) في كل سؤال. هذا أكبر بند في استهلاك حصة Neon.
+   */
+  const load = async () => {
+    await db.refreshCollection('notifications').catch(() => {});
     const ownerToken = (req.headers['x-owner-token'] as string) || undefined;
     const limit = Math.min(Number(req.query.limit) || 50, 200);
     // هوية المتجر من الجلسة الموقعة؛ query/header لا يمنحان صلاحية قراءة متجر آخر.
@@ -8664,8 +8669,8 @@ apiRouter.get('/notifications', (req, res, next) => {
     const unread = db.getNotifications({ app, ownerToken, tenantId: tenantFilter }).filter((n) => !n.read).length;
     res.json({ notifications: rows, unreadCount: unread, app });
   };
-  if (app === 'merchant') return merchantAuthMiddleware(req, res, () => load());
-  load();
+  if (app === 'merchant') return merchantAuthMiddleware(req, res, () => { void load(); });
+  void load();
 });
 
 /** يحمي إشعار التاجر بصلاحيات المتجر، مع إبقاء مسارات الجمهور/الإدارة كما هي. */

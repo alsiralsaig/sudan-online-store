@@ -108,7 +108,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       .catch(() => {})
       .finally(() => load());
 
-    const timer = setInterval(load, 60 * 1000);
+    /* ٣ دقائق بدل دقيقة: الجرس يسأل القاعدة، وحصة Neon (٥ جيجا/شهر)
+       كانت تنتهي في منتصف الشهر من كثرة هذا الاستطلاع. */
+    const timer = setInterval(load, 3 * 60 * 1000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') load();
     };

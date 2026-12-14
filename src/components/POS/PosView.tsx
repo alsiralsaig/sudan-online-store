@@ -606,7 +606,8 @@ export const PosView: React.FC<PosViewProps> = ({
 
   useEffect(() => {
     void refreshMarketRates();
-    const timer = setInterval(() => void refreshMarketRates(), 60 * 1000);
+    /* ٥ دقائق بدل دقيقة — كل نداء يمرّ على القاعدة، والحصة الشهرية تنتهي بسرعة */
+    const timer = setInterval(() => void refreshMarketRates(), 5 * 60 * 1000);
     return () => clearInterval(timer);
   }, [refreshMarketRates]);
 

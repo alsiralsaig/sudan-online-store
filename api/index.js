@@ -2781,6 +2781,8 @@ var Database = class {
     this.documentSequences = /* @__PURE__ */ new Map();
     /** Row-level snapshot of what Postgres already holds. */
     this.baseline = /* @__PURE__ */ new Map();
+    /** آخر مرة قُرئت الجداول من القاعدة (لتفادي قراءة كاملة على كل طلب). */
+    this.lastRefreshAt = 0;
     this.data = this.getInitialSeedData();
   }
   /* ------------------------------------------------------------------ */
@@ -2846,13 +2848,53 @@ var Database = class {
     }
     await this.ready;
   }
-  /** Re-read every table. Called at the start of each request so no instance
-   *  ever serves a stale snapshot. */
-  async refresh() {
+  /**
+   * إعادة قراءة كل الجداول.
+   * ---------------------------------------------------------------------
+   * ⚠️ حصة Neon (٥ جيجا نقل شهرياً) كانت تنتهي في منتصف الشهر.
+   * السبب: `refresh()` تُنفَّذ في **كل** طلب API، و`loadAll` تقرأ ٤٠ جدولاً
+   * كاملة في استعلام واحد. التطبيق يسأل باستمرار (جرس الإشعارات كل ٦٠ ثانية،
+   * أسعار الصرف كل ٦٠ ثانية، ...) ⇒ آلاف الطلبات يومياً × حجم القاعدة كاملاً
+   * = الجيجابايتات تتآكل بسرعة.
+   *
+   * الحل: ذاكرة صالحة لثوانٍ بدل قراءة كاملة لكل طلب.
+   *  • القراءات (GET) تستخدم الذاكرة إن كان عمرها أقل من `maxAgeMs`.
+   *  • الكتابات (POST/PATCH/DELETE) تُجبر القراءة الكاملة — فلا تُحسب فوق
+   *    بيانات قديمة، وهذا مسار البيع/المخزون الحسّاس.
+   *  • الكتابة على هذه النسخة تُصفّر العمر فوراً (flush) فلا نقرأ ما كتبناه.
+   *
+   * لو القاعدة خارج نطاق التغطية أو فشلت القراءة، نرمي الخطأ كما كان.
+   */
+  async refresh(options = {}) {
     if (!isDbEnabled() || this.tableDefs.length === 0) return;
+    const maxAgeMs = options.maxAgeMs ?? 0;
+    const fresh = this.lastRefreshAt > 0 && Date.now() - this.lastRefreshAt < maxAgeMs;
+    if (!options.force && fresh) {
+      return;
+    }
     const loaded = await loadAll(this.tableDefs);
     this.data = { ...this.data, ...loaded };
     this.captureBaseline();
+    this.lastRefreshAt = Date.now();
+  }
+  /**
+   * إعادة قراءة جدول واحد فقط بدل الأربعين.
+   * ---------------------------------------------------------------------
+   * شاشة الإشعارات تسأل كل فترة؛ قراءة القاعدة كلها من أجل جدول واحد هي
+   * بالضبط ما استهلك حصة Neon. هذه الدالة تقرأ الجدول المطلوب فقط وتدمجه
+   * في الذاكرة (بلا فقدان ما في الذاكرة)، ثم تحدّث بصمة هذا الجدول وحده.
+   */
+  async refreshCollection(collection) {
+    if (!isDbEnabled() || this.tableDefs.length === 0) return;
+    const def = this.tableDefs.find((d) => d.collection === collection);
+    if (!def) return;
+    const loaded = await loadAll([def]);
+    const rows = loaded[collection];
+    if (Array.isArray(rows)) {
+      this.data[collection] = rows;
+      const partial = buildBaseline([def], this.data);
+      for (const [name, snapshot] of partial) this.baseline.set(name, snapshot);
+    }
   }
   /** Remember exactly which rows Postgres already holds. */
   captureBaseline() {
@@ -2876,6 +2918,7 @@ var Database = class {
         this.baseline
       );
       this.dirty = false;
+      this.lastRefreshAt = Date.now();
       if (result.upserts || result.deletes) {
         const partial = buildBaseline(
           this.tableDefs.filter((d) => result.collections.includes(d.collection)),
@@ -14664,7 +14707,9 @@ apiRouter.get("/push/public-key", (_req, res) => {
 });
 apiRouter.get("/notifications", (req, res, next) => {
   const app = notificationAppOf(req.query.app);
-  const load = () => {
+  const load = async () => {
+    await db.refreshCollection("notifications").catch(() => {
+    });
     const ownerToken = req.headers["x-owner-token"] || void 0;
     const limit = Math.min(Number(req.query.limit) || 50, 200);
     const tenantFilter = app === "merchant" ? req.tenantId : void 0;
@@ -14672,8 +14717,10 @@ apiRouter.get("/notifications", (req, res, next) => {
     const unread = db.getNotifications({ app, ownerToken, tenantId: tenantFilter }).filter((n) => !n.read).length;
     res.json({ notifications: rows, unreadCount: unread, app });
   };
-  if (app === "merchant") return merchantAuthMiddleware(req, res, () => load());
-  load();
+  if (app === "merchant") return merchantAuthMiddleware(req, res, () => {
+    void load();
+  });
+  void load();
 });
 function notificationAccess(req, res, next) {
   const notification = db.getNotification(req.params.id);
@@ -15128,6 +15175,23 @@ function createApp() {
       return next();
     }
     const isMutation = !["GET", "HEAD", "OPTIONS"].includes(req.method);
+    if (isMutation && isDbEnabled() && !db.isPersisting()) {
+      let ready2 = db.isPersisting();
+      if (!ready2) {
+        try {
+          await db.init();
+          ready2 = db.isPersisting();
+        } catch {
+          ready2 = false;
+        }
+      }
+      if (!ready2) {
+        return res.status(503).json({
+          error: "DB_UNAVAILABLE",
+          message: "\u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0645\u062A\u0648\u0642\u0641\u0629 \u0645\u0624\u0642\u062A\u0627\u064B \u2014 \u0644\u0645 \u064A\u064F\u062D\u0641\u0638 \u0645\u0627 \u0623\u062F\u062E\u0644\u062A\u0647. \u062D\u0627\u0648\u0644 \u0628\u0639\u062F \u0642\u0644\u064A\u0644\u060C \u0648\u0644\u0627 \u062A\u0639\u062A\u0645\u062F \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0641\u0638."
+        });
+      }
+    }
     if (isMutation) {
       const originalJson = res.json.bind(res);
       let flushed = false;
@@ -15151,7 +15215,10 @@ function createApp() {
     withInstanceLock(async () => {
       try {
         await db.init();
-        await db.refresh();
+        const cacheMs = Number(process.env.SANAD_DB_CACHE_MS ?? 15e3);
+        await db.refresh(
+          isMutation ? { force: true } : { maxAgeMs: Number.isFinite(cacheMs) && cacheMs > 0 ? cacheMs : 0 }
+        );
       } catch (err) {
         recordDbError(err);
         console.error("[DB] Request bootstrap failed:", err.message);

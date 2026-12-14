@@ -114,7 +114,7 @@ export const LinksView: React.FC<{ onRefresh?: () => void }> = ({ onRefresh }) =
 
   useEffect(() => {
     void loadParallelRates();
-    const timer = setInterval(() => { void loadParallelRates(); }, 60 * 1000);
+    const timer = setInterval(() => { void loadParallelRates(); }, 5 * 60 * 1000);
     return () => clearInterval(timer);
   }, [loadParallelRates]);
 
