@@ -59,6 +59,37 @@ export function createApp() {
 
     const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
 
+    /*
+     * حماية من «النجاح الكاذب» عند تعطّل القاعدة.
+     * ---------------------------------------------------------------------
+     * لما تنتهي حصة Neon، `db.init()` يفشل وتبقى الذاكرة على البذرة
+     * التجريبية. قبل هذا الحارس كانت الكتابة تُجيب 200 ثم تضيع (شفنا مزاداً
+     * أُنشئ واختفى). والأخطر: عمليات إنتاجية (بيع في الكاشير، صنف جديد) تبدو
+     * ناجحة للتاجر وهي في الحقيقة لم تُحفظ.
+     *
+     * الآن: أي طلب كتابة والقاعدة غير جاهزة ⇒ 503 برسالة واضحة، فيعرف
+     * التاجر أن ما كتبه لم يُحفظ بدل أن يظن أن كل شيء تمام.
+     * القراءات تبقى تعمل (تُعرض البذرة) حتى لا تتوقف الواجهة بالكامل.
+     */
+    if (isMutation && isDbEnabled() && !db.isPersisting()) {
+      /* نحاول تهيئة مرة أخيرة قبل أن نحكم */
+      let ready = db.isPersisting();
+      if (!ready) {
+        try {
+          await db.init();
+          ready = db.isPersisting();
+        } catch {
+          ready = false;
+        }
+      }
+      if (!ready) {
+        return res.status(503).json({
+          error: 'DB_UNAVAILABLE',
+          message: 'قاعدة البيانات متوقفة مؤقتاً — لم يُحفظ ما أدخلته. حاول بعد قليل، ولا تعتمد على هذا الحفظ.',
+        });
+      }
+    }
+
     if (isMutation) {
       const originalJson = res.json.bind(res);
       let flushed = false;
@@ -94,7 +125,21 @@ export function createApp() {
     withInstanceLock(async () => {
       try {
         await db.init();
-        await db.refresh();
+        /*
+         * حصة Neon: لا نقرأ ٤٠ جدولاً على كل طلب.
+         *  • الطلبات القرائية (GET) تقبل ذاكرة عمرها ثوانٍ — الجرس والأسعار
+         *    يسألان كل ٦٠ ثانية، وقراءة القاعدة كاملة لكل سؤال هي التي
+         *    أنهت الحصة الشهرية (٥ جيجا).
+         *  • الطلبات الكاتبة تُجبر القراءة الكاملة حتى لا يُحسب فوق بيانات
+         *    قديمة — مسار البيع والمخزون يبقى دقيقاً ١٠٠٪.
+         * يمكن تعطيله بـ SANAD_DB_CACHE_MS=0 أو ضبطه برقم آخر.
+         */
+        const cacheMs = Number(process.env.SANAD_DB_CACHE_MS ?? 15000);
+        await db.refresh(
+          isMutation
+            ? { force: true }
+            : { maxAgeMs: Number.isFinite(cacheMs) && cacheMs > 0 ? cacheMs : 0 }
+        );
       } catch (err) {
         recordDbError(err);
         console.error('[DB] Request bootstrap failed:', (err as Error).message);

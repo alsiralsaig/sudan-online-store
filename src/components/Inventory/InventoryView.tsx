@@ -103,7 +103,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   useEffect(() => {
     loadPlatformSuppliers();
     /* تحديث كل دقيقة طول ما الشاشة مفتوحة، وعند عودة التطبيق للمقدمة */
-    const timer = setInterval(loadPlatformSuppliers, 60 * 1000);
+    const timer = setInterval(loadPlatformSuppliers, 5 * 60 * 1000);
     const onVisible = () => { if (document.visibilityState === 'visible') loadPlatformSuppliers(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
@@ -312,7 +312,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   useEffect(() => {
     void refreshMarketRates();
-    const t = setInterval(() => void refreshMarketRates(), 60 * 1000);
+    /* ٥ دقائق بدل دقيقة — كل نداء يمرّ على القاعدة، والحصة الشهرية تنتهي بسرعة */
+    const t = setInterval(() => void refreshMarketRates(), 5 * 60 * 1000);
     return () => clearInterval(t);
   }, [refreshMarketRates]);
 

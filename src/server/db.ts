@@ -1586,6 +1586,8 @@ class Database {
   private documentSequences = new Map<string, number>();
   /** Row-level snapshot of what Postgres already holds. */
   private baseline: Baseline = new Map();
+  /** آخر مرة قُرئت الجداول من القاعدة (لتفادي قراءة كاملة على كل طلب). */
+  private lastRefreshAt = 0;
 
   constructor() {
     // Synchronous seed so the API still answers if the database is unreachable.
@@ -1679,13 +1681,58 @@ class Database {
     await this.ready;
   }
 
-  /** Re-read every table. Called at the start of each request so no instance
-   *  ever serves a stale snapshot. */
-  public async refresh(): Promise<void> {
+  /**
+   * إعادة قراءة كل الجداول.
+   * ---------------------------------------------------------------------
+   * ⚠️ حصة Neon (٥ جيجا نقل شهرياً) كانت تنتهي في منتصف الشهر.
+   * السبب: `refresh()` تُنفَّذ في **كل** طلب API، و`loadAll` تقرأ ٤٠ جدولاً
+   * كاملة في استعلام واحد. التطبيق يسأل باستمرار (جرس الإشعارات كل ٦٠ ثانية،
+   * أسعار الصرف كل ٦٠ ثانية، ...) ⇒ آلاف الطلبات يومياً × حجم القاعدة كاملاً
+   * = الجيجابايتات تتآكل بسرعة.
+   *
+   * الحل: ذاكرة صالحة لثوانٍ بدل قراءة كاملة لكل طلب.
+   *  • القراءات (GET) تستخدم الذاكرة إن كان عمرها أقل من `maxAgeMs`.
+   *  • الكتابات (POST/PATCH/DELETE) تُجبر القراءة الكاملة — فلا تُحسب فوق
+   *    بيانات قديمة، وهذا مسار البيع/المخزون الحسّاس.
+   *  • الكتابة على هذه النسخة تُصفّر العمر فوراً (flush) فلا نقرأ ما كتبناه.
+   *
+   * لو القاعدة خارج نطاق التغطية أو فشلت القراءة، نرمي الخطأ كما كان.
+   */
+  public async refresh(options: { force?: boolean; maxAgeMs?: number } = {}): Promise<void> {
     if (!isDbEnabled() || this.tableDefs.length === 0) return;
+
+    const maxAgeMs = options.maxAgeMs ?? 0;
+    const fresh = this.lastRefreshAt > 0 && Date.now() - this.lastRefreshAt < maxAgeMs;
+
+    if (!options.force && fresh) {
+      /* الذاكرة ما زالت صالحة — نوفّر قراءة القاعدة كاملة */
+      return;
+    }
+
     const loaded = await loadAll(this.tableDefs);
     this.data = { ...this.data, ...loaded } as DatabaseSchema;
     this.captureBaseline();
+    this.lastRefreshAt = Date.now();
+  }
+
+  /**
+   * إعادة قراءة جدول واحد فقط بدل الأربعين.
+   * ---------------------------------------------------------------------
+   * شاشة الإشعارات تسأل كل فترة؛ قراءة القاعدة كلها من أجل جدول واحد هي
+   * بالضبط ما استهلك حصة Neon. هذه الدالة تقرأ الجدول المطلوب فقط وتدمجه
+   * في الذاكرة (بلا فقدان ما في الذاكرة)، ثم تحدّث بصمة هذا الجدول وحده.
+   */
+  public async refreshCollection(collection: string): Promise<void> {
+    if (!isDbEnabled() || this.tableDefs.length === 0) return;
+    const def = this.tableDefs.find((d) => d.collection === collection);
+    if (!def) return;
+    const loaded = await loadAll([def]);
+    const rows = loaded[collection];
+    if (Array.isArray(rows)) {
+      (this.data as any)[collection] = rows;
+      const partial = buildBaseline([def], this.data as unknown as Record<string, any[]>);
+      for (const [name, snapshot] of partial) this.baseline.set(name, snapshot);
+    }
   }
 
   /** Remember exactly which rows Postgres already holds. */
@@ -1712,6 +1759,8 @@ class Database {
       );
 
       this.dirty = false;
+      /* كتبنا الآن على القاعدة، فالذاكرة والقاعدة متطابقتان */
+      this.lastRefreshAt = Date.now();
 
       if (result.upserts || result.deletes) {
         // Re-snapshot only the collections we just wrote.

@@ -28,7 +28,7 @@ export const InAppAlertBanner: React.FC<InAppAlertBannerProps> = ({
   app,
   ownerToken,
   onNavigate,
-  intervalMs = 45000,
+  intervalMs = 120000,
 }) => {
   const [queue, setQueue] = useState<AlertItem[]>([]);
   const [current, setCurrent] = useState<AlertItem | null>(null);
