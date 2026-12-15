@@ -221,119 +221,6 @@ var init_email = __esm({
   }
 });
 
-// src/server/ntfy.ts
-async function claimInDb(key) {
-  if (!isDbEnabled()) return null;
-  try {
-    if (!claimTableReady) {
-      await query(
-        `CREATE TABLE IF NOT EXISTS ${CLAIM_TABLE} (
-           key text PRIMARY KEY,
-           sent_at timestamptz NOT NULL DEFAULT now()
-         )`
-      );
-      claimTableReady = true;
-    }
-    await query(`DELETE FROM ${CLAIM_TABLE} WHERE sent_at < now() - interval '7 days'`);
-    const res = await query(
-      `INSERT INTO ${CLAIM_TABLE} (key) VALUES ($1) ON CONFLICT (key) DO NOTHING RETURNING key`,
-      [key]
-    );
-    return (res.rowCount ?? 0) > 0;
-  } catch {
-    return null;
-  }
-}
-async function sendNtfy(title, body, opts = {}) {
-  const t = topic();
-  if (!t) return { sent: 0, skipped: "NOT_CONFIGURED" };
-  if (opts.dedupe !== false) {
-    const key = `${title}|${body}`.replace(/\s+/g, " ").trim();
-    const dbClaim = await claimInDb(key);
-    if (dbClaim === false) return { sent: 0, skipped: "DUPLICATE" };
-    if (dbClaim === null && recentlySent(key)) return { sent: 0, skipped: "DUPLICATE" };
-  }
-  if (rateLimited()) return { sent: 0, skipped: "RATE_LIMITED" };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6e3);
-  try {
-    const res = await fetch(`${server()}/`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        topic: t,
-        title: title.slice(0, 120),
-        message: body.slice(0, 1500),
-        priority: opts.priority ?? 3,
-        ...opts.tags ? { tags: opts.tags.split(",").map((s) => s.trim()).filter(Boolean) } : {}
-      }),
-      signal: controller.signal
-    });
-    if (res.ok) return { sent: 1, skipped: "" };
-    return { sent: 0, skipped: `API_${res.status}` };
-  } catch (err) {
-    return { sent: 0, skipped: err.name === "AbortError" ? "TIMEOUT" : "NETWORK" };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-var DEFAULT_TOPIC, topic, server, kindList2, ntfyConfigured, ntfyEnabledFor, DEDUPE_TTL_MS, MAX_CACHE, recent, recentlySent, RATE_WINDOW_MS, RATE_MAX, windowStart, windowCount, rateLimited, CLAIM_TABLE, claimTableReady, ntfyStatus;
-var init_ntfy = __esm({
-  "src/server/ntfy.ts"() {
-    init_pg();
-    DEFAULT_TOPIC = "sanad-alerts-x7k2m9";
-    topic = () => String(process.env.NTFY_TOPIC || DEFAULT_TOPIC).trim();
-    server = () => String(process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
-    kindList2 = () => String(process.env.NTFY_KINDS || "all").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-    ntfyConfigured = () => {
-      const t = topic();
-      return !!t && t !== "koff" && t !== "off" && t !== "none";
-    };
-    ntfyEnabledFor = (kind) => {
-      if (!ntfyConfigured()) return false;
-      const kinds = kindList2();
-      if (kinds.includes("all")) return true;
-      return !!kind && kinds.includes(String(kind).toLowerCase());
-    };
-    DEDUPE_TTL_MS = 24 * 60 * 60 * 1e3;
-    MAX_CACHE = 500;
-    recent = /* @__PURE__ */ new Map();
-    recentlySent = (key) => {
-      const now = Date.now();
-      const at = recent.get(key);
-      if (at && now - at < DEDUPE_TTL_MS) return true;
-      if (at) recent.delete(key);
-      if (recent.size > MAX_CACHE) {
-        const oldest = [...recent.entries()].sort((a, b) => a[1] - b[1])[0];
-        if (oldest) recent.delete(oldest[0]);
-      }
-      recent.set(key, now);
-      return false;
-    };
-    RATE_WINDOW_MS = 60 * 1e3;
-    RATE_MAX = 6;
-    windowStart = 0;
-    windowCount = 0;
-    rateLimited = () => {
-      const now = Date.now();
-      if (now - windowStart > RATE_WINDOW_MS) {
-        windowStart = now;
-        windowCount = 0;
-      }
-      if (windowCount >= RATE_MAX) return true;
-      windowCount += 1;
-      return false;
-    };
-    CLAIM_TABLE = "sanad_ntfy_claims";
-    claimTableReady = false;
-    ntfyStatus = () => {
-      const t = topic();
-      const masked = t ? `${t.slice(0, 4)}\u2026${t.slice(-3)}` : "";
-      return { configured: ntfyConfigured(), topic: masked, kinds: kindList2() };
-    };
-  }
-});
-
 // src/server/alerts.ts
 async function notifyAll(text2) {
   const channels = channelsConfigured();
@@ -747,10 +634,171 @@ var init_pg = __esm({
   }
 });
 
+// src/server/ntfy.ts
+async function claimInDb(key) {
+  if (!isDbEnabled()) return null;
+  try {
+    if (!claimTableReady) {
+      await query(
+        `CREATE TABLE IF NOT EXISTS ${CLAIM_TABLE} (
+           key text PRIMARY KEY,
+           sent_at timestamptz NOT NULL DEFAULT now()
+         )`
+      );
+      claimTableReady = true;
+    }
+    await query(`DELETE FROM ${CLAIM_TABLE} WHERE sent_at < now() - interval '7 days'`);
+    const res = await query(
+      `INSERT INTO ${CLAIM_TABLE} (key) VALUES ($1) ON CONFLICT (key) DO NOTHING RETURNING key`,
+      [key]
+    );
+    return (res.rowCount ?? 0) > 0;
+  } catch {
+    return null;
+  }
+}
+async function sendNtfy(title, body, opts = {}) {
+  const t = topic();
+  if (!t) return { sent: 0, skipped: "NOT_CONFIGURED" };
+  if (opts.dedupe !== false) {
+    const key = `${title}|${body}`.replace(/\s+/g, " ").trim();
+    const dbClaim = await claimInDb(key);
+    if (dbClaim === false) return { sent: 0, skipped: "DUPLICATE" };
+    if (dbClaim === null && recentlySent(key)) return { sent: 0, skipped: "DUPLICATE" };
+  }
+  if (rateLimited()) return { sent: 0, skipped: "RATE_LIMITED" };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6e3);
+  try {
+    const res = await fetch(`${server()}/`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        topic: t,
+        title: title.slice(0, 120),
+        message: body.slice(0, 1500),
+        priority: opts.priority ?? 3,
+        ...opts.tags ? { tags: opts.tags.split(",").map((s) => s.trim()).filter(Boolean) } : {}
+      }),
+      signal: controller.signal
+    });
+    if (res.ok) return { sent: 1, skipped: "" };
+    return { sent: 0, skipped: `API_${res.status}` };
+  } catch (err) {
+    return { sent: 0, skipped: err.name === "AbortError" ? "TIMEOUT" : "NETWORK" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+var DEFAULT_TOPIC, topic, server, kindList2, ntfyConfigured, ntfyEnabledFor, DEDUPE_TTL_MS, MAX_CACHE, recent, recentlySent, RATE_WINDOW_MS, RATE_MAX, windowStart, windowCount, rateLimited, CLAIM_TABLE, claimTableReady, ntfyStatus;
+var init_ntfy = __esm({
+  "src/server/ntfy.ts"() {
+    init_pg();
+    DEFAULT_TOPIC = "sanad-alerts-x7k2m9";
+    topic = () => String(process.env.NTFY_TOPIC || DEFAULT_TOPIC).trim();
+    server = () => String(process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
+    kindList2 = () => String(process.env.NTFY_KINDS || "all").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+    ntfyConfigured = () => {
+      const t = topic();
+      return !!t && t !== "koff" && t !== "off" && t !== "none";
+    };
+    ntfyEnabledFor = (kind) => {
+      if (!ntfyConfigured()) return false;
+      const kinds = kindList2();
+      if (kinds.includes("all")) return true;
+      return !!kind && kinds.includes(String(kind).toLowerCase());
+    };
+    DEDUPE_TTL_MS = 24 * 60 * 60 * 1e3;
+    MAX_CACHE = 500;
+    recent = /* @__PURE__ */ new Map();
+    recentlySent = (key) => {
+      const now = Date.now();
+      const at = recent.get(key);
+      if (at && now - at < DEDUPE_TTL_MS) return true;
+      if (at) recent.delete(key);
+      if (recent.size > MAX_CACHE) {
+        const oldest = [...recent.entries()].sort((a, b) => a[1] - b[1])[0];
+        if (oldest) recent.delete(oldest[0]);
+      }
+      recent.set(key, now);
+      return false;
+    };
+    RATE_WINDOW_MS = 60 * 1e3;
+    RATE_MAX = 6;
+    windowStart = 0;
+    windowCount = 0;
+    rateLimited = () => {
+      const now = Date.now();
+      if (now - windowStart > RATE_WINDOW_MS) {
+        windowStart = now;
+        windowCount = 0;
+      }
+      if (windowCount >= RATE_MAX) return true;
+      windowCount += 1;
+      return false;
+    };
+    CLAIM_TABLE = "sanad_ntfy_claims";
+    claimTableReady = false;
+    ntfyStatus = () => {
+      const t = topic();
+      const masked = t ? `${t.slice(0, 4)}\u2026${t.slice(-3)}` : "";
+      return { configured: ntfyConfigured(), topic: masked, kinds: kindList2() };
+    };
+  }
+});
+
 // server.ts
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
+
+// src/server/neonUsage.ts
+init_ntfy();
+function parseUsage(project, limit = 5e9) {
+  const bytes = project.data_transfer_bytes;
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) {
+    throw new Error("NEON_USAGE_METRIC_MISSING");
+  }
+  if (!Number.isFinite(limit) || limit <= 0) throw new Error("NEON_USAGE_LIMIT_INVALID");
+  return { usedBytes: bytes, limitBytes: limit, percent: bytes / limit * 100, warning: bytes >= limit * 0.8 };
+}
+async function runNeonUsage(options = {}) {
+  const key = process.env.NEON_API_KEY?.trim();
+  const id = process.env.NEON_PROJECT_ID?.trim();
+  if (!key || !id) return { ok: false, error: "NEON_USAGE_NOT_CONFIGURED" };
+  const get = async (path2) => {
+    const response = await fetch(`https://console.neon.tech/api/v2/projects/${encodeURIComponent(id)}${path2}`, {
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(1e4)
+    });
+    if (!response.ok) throw new Error(`NEON_API_HTTP_${response.status}`);
+    return response.json();
+  };
+  try {
+    const [{ project }, { endpoints }] = await Promise.all([get(""), get("/endpoints")]);
+    const host = new URL(process.env.DATABASE_URL || "").hostname.replace("-pooler.", ".");
+    if (!Array.isArray(endpoints) || !endpoints.some((e) => e.host === host)) {
+      throw new Error("NEON_PROJECT_DATABASE_MISMATCH");
+    }
+    const usage = parseUsage(project, Number(process.env.NEON_TRANSFER_LIMIT_BYTES ?? 5e9));
+    let notification = "BELOW_THRESHOLD";
+    if (usage.warning) {
+      notification = options.dryRun ? "DRY_RUN" : "DISABLED";
+      if (!options.dryRun && ntfyEnabledFor("neon_usage")) {
+        const result = await sendNtfy(
+          "\u062A\u0646\u0628\u064A\u0647 \u062D\u0635\u0629 Neon \u2014 \u0633\u0646\u062F",
+          `\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0646\u0642\u0644 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0628\u0644\u063A ${usage.percent.toFixed(1)}\u066A (${(usage.usedBytes / 1e9).toFixed(2)} \u0645\u0646 ${(usage.limitBytes / 1e9).toFixed(2)} \u062C\u064A\u062C\u0627). \u0631\u0627\u062C\u0639 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0642\u0628\u0644 \u062A\u0648\u0642\u0641 \u0627\u0644\u0642\u0627\u0639\u062F\u0629. \u0641\u062D\u0635 \u064A\u0648\u0645\u064A \u0648\u0644\u064A\u0633 \u0644\u062D\u0638\u064A\u0627\u064B.`,
+          { priority: usage.percent >= 95 ? 5 : 4, tags: "warning", dedupe: false }
+        );
+        notification = result.sent ? "SENT" : `FAILED:${result.skipped}`;
+      }
+    }
+    return { ok: !notification.startsWith("FAILED:") && notification !== "DISABLED", ...usage, notification };
+  } catch (error) {
+    const code = error instanceof Error && /^NEON_[A-Z_0-9]+$/.test(error.message) ? error.message : "NEON_USAGE_CHECK_FAILED";
+    return { ok: false, error: code };
+  }
+}
 
 // src/server/posAtomic.ts
 init_pg();
@@ -14811,6 +14859,10 @@ apiRouter.get("/cron/notify-scan", cronAuthMiddleware, async (_req, res) => {
   const result = await runNotificationScan({ push: true });
   res.json({ success: true, ...result });
 });
+apiRouter.get("/cron/neon-usage", cronAuthMiddleware, async (req, res) => {
+  const result = await runNeonUsage({ dryRun: req.query.dryRun === "1" });
+  res.status(result.ok ? 200 : 503).json(result);
+});
 apiRouter.get("/cron/watchdog", cronAuthMiddleware, async (_req, res) => {
   const report = await runWatchdog();
   res.status(report.ok ? 200 : 503).json(report);
@@ -15168,7 +15220,7 @@ function createApp() {
   app.use(express.json({ limit: "10mb" }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
   app.use("/api", async (req, res, next) => {
-    if (req.path === "/media" || req.path.startsWith("/media/") || req.path.startsWith("/barcode-lookup/")) {
+    if (req.path === "/cron/neon-usage" || req.path === "/media" || req.path.startsWith("/media/") || req.path.startsWith("/barcode-lookup/")) {
       return next();
     }
     if (!isDbEnabled()) {
