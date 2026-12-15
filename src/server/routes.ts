@@ -1,3 +1,4 @@
+import { runNeonUsage } from './neonUsage.ts';
 import { commitSaleAtomic, commitRefundAtomic, claimPosOperation, releasePosOperation, seedLegacyReturns, readSupplyInvoiceNumber, putSupplyInvoiceNumberIfAbsent } from './posAtomic.ts';
 import { Router, Request, Response, NextFunction } from 'express';
 import { barcodeLookupHandler } from './barcodeLookup.ts';
@@ -8780,6 +8781,12 @@ apiRouter.get('/cron/notify-scan', cronAuthMiddleware, async (_req, res) => {
  * في كرون واحد بس متاح على الخطة المجانية، فبنجمع أكتر من مهمة في نفس الطلب:
  * تحديث الأسعار اليومي كمان بينادي المراقبة، والفحص هنا للطلب اليدوي.
  */
+// This route bypasses the full-snapshot middleware and never depends on Postgres.
+apiRouter.get('/cron/neon-usage', cronAuthMiddleware, async (req, res) => {
+  const result = await runNeonUsage({ dryRun: req.query.dryRun === '1' });
+  res.status(result.ok ? 200 : 503).json(result);
+});
+
 apiRouter.get('/cron/watchdog', cronAuthMiddleware, async (_req, res) => {
   const report = await runWatchdog();
   res.status(report.ok ? 200 : 503).json(report);
