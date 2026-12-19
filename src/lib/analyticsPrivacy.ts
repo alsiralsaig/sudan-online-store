@@ -14,6 +14,7 @@ export function isClientAnalyticsMode(search: string, hash: string, saved: strin
 export function sanitizeAnalyticsEvent<T extends { event: string; properties: Record<string, any> }>(event: T): T | null {
   if (event.event !== STOREFRONT_EVENT) return null;
   const id = event.properties.distinct_id;
-  if (typeof id !== 'string' || !id) return null;
-  return { ...event, properties: { distinct_id: id, app: 'client', $process_person_profile: false, $geoip_disable: true, $ip: '0.0.0.0' } };
+  const token = event.properties.token;
+  if (typeof id !== 'string' || !id || typeof token !== 'string' || !token) return null;
+  return { ...event, properties: { token, distinct_id: id, app: 'client', $process_person_profile: false, $geoip_disable: true, $ip: '0.0.0.0' } };
 }
