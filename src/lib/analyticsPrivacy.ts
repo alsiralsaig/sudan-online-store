@@ -10,11 +10,23 @@ export function isClientAnalyticsMode(search: string, hash: string, saved: strin
   return !saved || saved === 'client';
 }
 
-/** Allow only this event and a fresh, in-memory SDK identifier. No URL or user properties. */
+/** Explicit allowlist: never forward URLs, search parameters, referrers or user-entered data. */
 export function sanitizeAnalyticsEvent<T extends { event: string; properties: Record<string, any> }>(event: T): T | null {
-  if (event.event !== STOREFRONT_EVENT) return null;
-  const id = event.properties.distinct_id;
-  const token = event.properties.token;
-  if (typeof id !== 'string' || !id || typeof token !== 'string' || !token) return null;
-  return { ...event, properties: { token, distinct_id: id, app: 'client', $process_person_profile: false, $geoip_disable: true, $ip: '0.0.0.0' } };
+  if (![STOREFRONT_EVENT, 'sanad_product_viewed', 'sanad_contact_clicked'].includes(event.event)) return null;
+  const { distinct_id, token } = event.properties;
+  if (typeof distinct_id !== 'string' || !distinct_id || typeof token !== 'string' || !token) return null;
+  const properties: Record<string, any> = { token, distinct_id, app: 'client', $process_person_profile: false };
+  for (const key of ['$browser', '$browser_version', '$os', '$os_version', '$device_type']) {
+    const value = event.properties[key];
+    if (typeof value === 'string' || typeof value === 'number') properties[key] = value;
+  }
+  // IP-based enrichment provides approximate geography, not GPS.
+  properties.$geoip_disable = false;
+  if (event.event === 'sanad_product_viewed' && typeof event.properties.product_id === 'string') {
+    properties.product_id = event.properties.product_id.slice(0, 128);
+  }
+  if (event.event === 'sanad_contact_clicked' && ['phone', 'whatsapp'].includes(event.properties.contact_method)) {
+    properties.contact_method = event.properties.contact_method;
+  }
+  return { ...event, properties };
 }
