@@ -1,3 +1,4 @@
+import { AnalyticsConsent } from './components/Common/AnalyticsConsent';
 import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header.tsx';
 import { pushNavState, readNavHash } from './lib/navHistory.ts';
@@ -596,6 +597,7 @@ export default function App() {
         {/* SanadClientApp renders its own assistant (with branch context) —
             rendering a second one here produced duplicate floating buttons. */}
         <SanadErrorBoundary appName="تطبيق الجمهور">
+          <AnalyticsConsent />
           <SanadClientApp />
         </SanadErrorBoundary>
         <SanadWhatsAppFab offset="above-nav" app="client" />
