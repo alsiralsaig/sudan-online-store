@@ -1,3 +1,4 @@
+import { trackProductView } from '../../lib/analytics';
 import React, { useState, useMemo } from 'react';
 import {
   Search,
@@ -209,6 +210,7 @@ export const ClientProductCatalog: React.FC<ClientProductCatalogProps> = ({
   };
 
   const handleOpenQuickView = (product: Product) => {
+    trackProductView(product.id);
     setQuickViewProduct(product);
     onProductViewed(product.id);
   };
