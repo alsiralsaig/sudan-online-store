@@ -1,3 +1,4 @@
+import { initAnalytics } from './lib/analytics';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
@@ -137,3 +138,6 @@ setTimeout(() => {
     setTimeout(() => el.remove(), 450);
   }
 }, 12000);
+
+// Optional analytics is isolated from app rendering.
+void initAnalytics();
