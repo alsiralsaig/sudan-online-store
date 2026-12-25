@@ -747,6 +747,11 @@ var init_ntfy = __esm({
   }
 });
 
+// src/server/adminSessionPolicy.ts
+function isDatabaseIndependentAdminSession(method, path2) {
+  return method === "POST" && ["/auth/admin/login", "/auth/admin/logout"].includes(path2) || method === "GET" && path2 === "/auth/admin/me";
+}
+
 // server.ts
 import express from "express";
 import path from "path";
@@ -15220,6 +15225,7 @@ function createApp() {
   app.use(express.json({ limit: "10mb" }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
   app.use("/api", async (req, res, next) => {
+    if (isDatabaseIndependentAdminSession(req.method, req.path)) return next();
     if (req.path === "/cron/neon-usage" || req.path === "/media" || req.path.startsWith("/media/") || req.path.startsWith("/barcode-lookup/")) {
       return next();
     }
@@ -15265,6 +15271,7 @@ function createApp() {
       });
     }
     withInstanceLock(async () => {
+      let bootstrapFailed = false;
       try {
         await db.init();
         const cacheMs = Number(process.env.SANAD_DB_CACHE_MS ?? 15e3);
@@ -15273,7 +15280,12 @@ function createApp() {
         );
       } catch (err) {
         recordDbError(err);
+        bootstrapFailed = true;
         console.error("[DB] Request bootstrap failed:", err.message);
+      }
+      if (req.path !== "/health" && (bootstrapFailed || !db.isPersisting())) {
+        res.status(503).json({ error: "DB_UNAVAILABLE", message: "\u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0645\u062A\u0648\u0642\u0641\u0629 \u2014 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0642\u064A\u0642\u064A\u0629 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D\u0629\u060C \u0648\u0627\u0644\u062D\u0641\u0638 \u0645\u0639\u0637\u0651\u0644 \u0645\u0624\u0642\u062A\u0627\u064B." });
+        return;
       }
       await new Promise((resolve) => {
         let done = false;

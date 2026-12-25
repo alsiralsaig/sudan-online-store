@@ -1,3 +1,4 @@
+import { AdminDatabaseGate } from './components/Admin/AdminDatabaseGate';
 import { AnalyticsConsent } from './components/Common/AnalyticsConsent';
 import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header.tsx';
@@ -645,7 +646,7 @@ export default function App() {
             </div>
 
             <SanadErrorBoundary appName="لوحة الإدارة">
-              <CentralAdminView />
+              <AdminDatabaseGate><CentralAdminView /></AdminDatabaseGate>
             </SanadErrorBoundary>
             <SanadContactSection variant="dark" title="تواصل مع فريق سند" tenantId={tenant?.id} />
           </div>
