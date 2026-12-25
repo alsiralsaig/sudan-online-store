@@ -2358,77 +2358,6 @@ var INITIAL_AUDIT_LOGS = [
     timestamp: new Date(Date.now() - 4 * 60 * 60 * 1e3).toISOString()
   }
 ];
-var INITIAL_ALBANDAR_SHOWROOMS = [
-  {
-    id: "shw_albandar_motors",
-    name: "\u0645\u0639\u0631\u0636 \u0627\u0644\u0628\u0646\u062F\u0631 \u0627\u0644\u062F\u0648\u0644\u064A \u0644\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0648\u0627\u0644\u0645\u0639\u062F\u0627\u062A",
-    tradeName: "\u0627\u0644\u0628\u0646\u062F\u0631 \u0645\u0648\u062A\u0648\u0631\u0632 - \u0628\u0648\u0631\u062A\u0633\u0648\u062F\u0627\u0646",
-    category: "\u0633\u064A\u0627\u0631\u0627\u062A \u0648\u0645\u0631\u0643\u0628\u0627\u062A",
-    city: "\u0628\u0648\u0631\u062A\u0633\u0648\u062F\u0627\u0646",
-    address: "\u0634\u0627\u0631\u0639 \u062F\u064A\u0645 \u0633\u0648\u0627\u0643\u0646 - \u0628\u062C\u0648\u0627\u0631 \u0627\u0644\u0645\u064A\u0646\u0627\u0621 \u0627\u0644\u062C\u0646\u0648\u0628\u064A",
-    phone: "+249912300456",
-    whatsapp: "+249912300456",
-    logo: "/assets/images/albander_hyundai_car_1792184093653.jpg",
-    bannerImage: "/assets/images/albander_pickup_truck_1792184123630.jpg",
-    verified: true,
-    rating: 4.9,
-    listingsCount: 28,
-    bio: "\u0645\u0639\u0631\u0636 \u0645\u0639\u062A\u0645\u062F \u0644\u0628\u064A\u0639 \u0648\u0634\u0631\u0627\u0621 \u0643\u0627\u0641\u0629 \u0623\u0646\u0648\u0627\u0639 \u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A\u060C \u0627\u0644\u0628\u0643\u0627\u0633\u064A\u060C \u0627\u0644\u0631\u0643\u0634\u0627\u062A \u0648\u0627\u0644\u0634\u0627\u062D\u0646\u0627\u062A \u0648\u0627\u0631\u062F \u0627\u0644\u062E\u0644\u064A\u062C \u0648\u0627\u0644\u0648\u0643\u064A\u0644.",
-    bankakAccount: ""
-  },
-  {
-    id: "shw_alrowad",
-    name: "\u0645\u0624\u0633\u0633\u0629 \u0627\u0644\u0631\u0648\u0627\u062F \u0627\u0644\u062A\u062C\u0627\u0631\u064A\u0629 \u0648\u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F",
-    tradeName: "\u0627\u0644\u0631\u0648\u0627\u062F \u0644\u0644\u0645\u0648\u0627\u062F \u0627\u0644\u062A\u0645\u0648\u064A\u0646\u064A\u0629 \u0648\u0627\u0644\u062C\u0645\u0644\u0629",
-    category: "\u0633\u0644\u0639 \u0648\u0645\u0648\u0627\u062F \u062A\u0645\u0648\u064A\u0646\u064A\u0629",
-    city: "\u0639\u0637\u0628\u0631\u0629",
-    address: "\u0627\u0644\u0633\u0648\u0642 \u0627\u0644\u0643\u0628\u064A\u0631 - \u0645\u062C\u0645\u0639 \u0627\u0644\u0631\u0648\u0627\u062F \u0627\u0644\u062A\u062C\u0627\u0631\u064A",
-    phone: "+249912345678",
-    whatsapp: "+249912345678",
-    logo: "/assets/images/product_sugar_kenana_1792173270044.jpg",
-    bannerImage: "/assets/images/sanad_pos_hero_1792173270140.jpg",
-    verified: true,
-    rating: 4.8,
-    listingsCount: 45,
-    bio: "\u0648\u0643\u0644\u0627\u0621 \u0643\u0628\u0631\u0649 \u0627\u0644\u0634\u0631\u0643\u0627\u062A \u0627\u0644\u063A\u0630\u0627\u0626\u064A\u0629 (\u0643\u0646\u0627\u0646\u0629\u060C \u0635\u0628\u0627\u062D\u060C \u0633\u064A\u0642\u0627\u060C \u0627\u0644\u063A\u0632\u0627\u0644\u062A\u064A\u0646) - \u0628\u064A\u0639 \u062C\u0645\u0644\u0629 \u0648\u062A\u062C\u0632\u0626\u0629 \u0644\u0643\u0627\u0641\u0629 \u0648\u0644\u0627\u064A\u0627\u062A \u0627\u0644\u0633\u0648\u062F\u0627\u0646.",
-    bankakAccount: "",
-    tenantSlug: "alrowad-co"
-  },
-  {
-    id: "shw_neelain_tech",
-    name: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u064A\u0644\u064A\u0646 \u0644\u0644\u062A\u0642\u0646\u064A\u0629 \u0648\u0627\u0644\u0637\u0627\u0642\u0629 \u0627\u0644\u0634\u0645\u0633\u064A\u0629",
-    tradeName: "\u0627\u0644\u0646\u064A\u0644\u064A\u0646 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u0643\u0633",
-    category: "\u0647\u0648\u0627\u062A\u0641 \u0648\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u062A",
-    city: "\u0643\u0633\u0644\u0627",
-    address: "\u0627\u0644\u0633\u0648\u0642 \u0627\u0644\u0634\u0639\u0628\u064A - \u0634\u0627\u0631\u0639 \u0627\u0644\u0645\u062F\u0627\u0631\u0633",
-    phone: "+249900112233",
-    whatsapp: "+249900112233",
-    logo: "/assets/images/albander_macbook_laptop_1792184108039.jpg",
-    bannerImage: "https://images.unsplash.com/photo-1509391365360-2e959784a276?auto=format&fit=crop&w=1200&q=80",
-    verified: true,
-    rating: 4.9,
-    listingsCount: 34,
-    bio: "\u0623\u062D\u062F\u062B \u0627\u0644\u0647\u0648\u0627\u062A\u0641 \u0627\u0644\u0630\u0643\u064A\u0629\u060C \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631\u060C \u0648\u0645\u0646\u0638\u0648\u0645\u0627\u062A \u0627\u0644\u0637\u0627\u0642\u0629 \u0627\u0644\u0634\u0645\u0633\u064A\u0629 \u0627\u0644\u0647\u062C\u064A\u0646\u0629 \u0648\u0627\u0644\u0628\u0637\u0627\u0631\u064A\u0627\u062A \u0639\u0627\u0644\u064A\u0629 \u0627\u0644\u0643\u0641\u0627\u0621\u0629.",
-    bankakAccount: ""
-  },
-  {
-    id: "shw_gedaref_crops",
-    name: "\u0648\u0643\u0627\u0644\u0629 \u0627\u0644\u0642\u0636\u0627\u0631\u0641 \u0644\u0644\u0645\u062D\u0627\u0635\u064A\u0644 \u0648\u0627\u0644\u062B\u0631\u0648\u0629 \u0627\u0644\u062D\u064A\u0648\u0627\u0646\u064A\u0629",
-    tradeName: "\u0628\u0648\u0631\u0635\u0629 \u0645\u062D\u0627\u0635\u064A\u0644 \u0627\u0644\u0641\u0634\u0642\u0629",
-    category: "\u0645\u062D\u0627\u0635\u064A\u0644 \u0648\u062B\u0631\u0648\u0629 \u062D\u064A\u0648\u0627\u0646\u064A\u0629",
-    city: "\u0627\u0644\u0642\u0636\u0627\u0631\u0641",
-    address: "\u0628\u0648\u0631\u0635\u0629 \u0623\u0633\u0648\u0627\u0642 \u0627\u0644\u0645\u062D\u0627\u0635\u064A\u0644 - \u0627\u0644\u0642\u0636\u0627\u0631\u0641",
-    phone: "+249915556677",
-    whatsapp: "+249915556677",
-    logo: "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=400&q=80",
-    bannerImage: "https://images.unsplash.com/photo-1500937386664-56d1dfef3854?auto=format&fit=crop&w=1200&q=80",
-    verified: true,
-    rating: 4.7,
-    listingsCount: 19,
-    bio: "\u062A\u0648\u0631\u064A\u062F \u0648\u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0633\u0645\u0633\u0645 \u0627\u0644\u0623\u0628\u064A\u0636 \u0648\u0627\u0644\u0623\u062D\u0645\u0631\u060C \u0627\u0644\u0635\u0645\u063A \u0627\u0644\u0639\u0631\u0628\u064A\u060C \u0627\u0644\u0641\u0648\u0644 \u0627\u0644\u0633\u0648\u062F\u0627\u0646\u064A \u0648\u0627\u0644\u0645\u0648\u0627\u0634\u064A \u0627\u0644\u062D\u064A\u0629 \u0628\u0623\u0633\u0639\u0627\u0631 \u0627\u0644\u0628\u0648\u0631\u0635\u0629.",
-    bankakAccount: ""
-  }
-];
 var INITIAL_ALBANDAR_LISTINGS = [
   {
     id: "alb_car_01",
@@ -3560,9 +3489,12 @@ var Database = class {
       expenses: INITIAL_EXPENSES,
       purchases: INITIAL_PURCHASES,
       auditLogs: INITIAL_AUDIT_LOGS,
-      albandarListings: INITIAL_ALBANDAR_LISTINGS,
+      // Never auto-seed marketplace demos: empty can mean intentionally deleted.
+      // Existing persisted listings are loaded normally during initialization.
+      albandarListings: [],
       productReviews: [],
-      albandarShowrooms: INITIAL_ALBANDAR_SHOWROOMS,
+      // Keep showroom demos out of both first boot and empty-table backfill.
+      albandarShowrooms: [],
       recurringExpenses: INITIAL_RECURRING_EXPENSES,
       promotions: INITIAL_PROMOTIONS,
       kitchenTickets: INITIAL_KITCHEN_TICKETS,
