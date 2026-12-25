@@ -1,3 +1,4 @@
+import { isDatabaseIndependentAdminSession } from './src/server/adminSessionPolicy.ts';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -47,6 +48,8 @@ export function createApp() {
   /*  the response would silently lose data.                             */
   /* ------------------------------------------------------------------ */
   app.use('/api', async (req, res, next) => {
+    // Bypass persistence only; original password/session checks remain mandatory.
+    if (isDatabaseIndependentAdminSession(req.method, req.path)) return next();
     // Media is stored in its own table and never enters the in-memory
     // snapshot, so it does not need the refresh/flush cycle.
     if (req.path === '/cron/neon-usage' || req.path === '/media' || req.path.startsWith('/media/') || req.path.startsWith('/barcode-lookup/')) {
@@ -69,7 +72,7 @@ export function createApp() {
      *
      * الآن: أي طلب كتابة والقاعدة غير جاهزة ⇒ 503 برسالة واضحة، فيعرف
      * التاجر أن ما كتبه لم يُحفظ بدل أن يظن أن كل شيء تمام.
-     * القراءات تبقى تعمل (تُعرض البذرة) حتى لا تتوقف الواجهة بالكامل.
+     * لا تُعرض البذرة كبيانات إنتاج عند تعطل القاعدة.
      */
     if (isMutation && isDbEnabled() && !db.isPersisting()) {
       /* نحاول تهيئة مرة أخيرة قبل أن نحكم */
@@ -123,6 +126,7 @@ export function createApp() {
     // Everything inside shares one in-memory snapshot, so it must not overlap
     // with another request in this process.
     withInstanceLock(async () => {
+      let bootstrapFailed = false;
       try {
         await db.init();
         /*
@@ -142,7 +146,14 @@ export function createApp() {
         );
       } catch (err) {
         recordDbError(err);
+        bootstrapFailed = true;
         console.error('[DB] Request bootstrap failed:', (err as Error).message);
+      }
+
+      // Do not expose seeded/stale snapshots as real data after a failed refresh.
+      if (req.path !== '/health' && (bootstrapFailed || !db.isPersisting())) {
+        res.status(503).json({ error: 'DB_UNAVAILABLE', message: 'قاعدة البيانات متوقفة — البيانات الحقيقية غير متاحة، والحفظ معطّل مؤقتاً.' });
+        return;
       }
 
       await new Promise<void>((resolve) => {
