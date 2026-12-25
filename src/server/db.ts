@@ -2534,9 +2534,12 @@ class Database {
       expenses: INITIAL_EXPENSES,
       purchases: INITIAL_PURCHASES,
       auditLogs: INITIAL_AUDIT_LOGS,
-      albandarListings: INITIAL_ALBANDAR_LISTINGS,
+      // Never auto-seed marketplace demos: empty can mean intentionally deleted.
+      // Existing persisted listings are loaded normally during initialization.
+      albandarListings: [],
       productReviews: [],
-      albandarShowrooms: INITIAL_ALBANDAR_SHOWROOMS,
+      // Keep showroom demos out of both first boot and empty-table backfill.
+      albandarShowrooms: [],
       recurringExpenses: INITIAL_RECURRING_EXPENSES,
       promotions: INITIAL_PROMOTIONS,
       kitchenTickets: INITIAL_KITCHEN_TICKETS,
